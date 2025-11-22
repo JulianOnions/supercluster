@@ -14,17 +14,32 @@ import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 import networkx as nx
+import os, sys
 
+MDLP2_FILE = "mdpl2_rockstar_mvir1e14.csv" # MDPL2 halo catalogue
+MASS_TYPE = 'mvir'  # mass type to use for FoF linking
+OUTPUT_PATH = "."  # output directory
+OUTPUT_TYPE = "png"  # output file type for plots
+
+if len(sys.argv) >= 2:
+    MDLP2_FILE =sys.argv[1]
+if len(sys.argv) >= 3:
+    MASS_TYPE =sys.argv[2]
+if len(sys.argv) >= 4:
+    OUTPUT_PATH =sys.argv[3]
+CENTERS_FILE = "MUSIC_PLANCK_centers.txt"  # Planck centers
+NEW_SAMPLE_FILE = "NewSample_centres.txt"  # New sample centers
 
 b = 0.3  # linking length - fraction of mean interhalo distance
 box_size = 1000.0
 r_link = 10.0 # depth of padding region - periodic boundary conditions
 
  # Step 1: Load CSV
-filename = "/Users/meg/OneDrive - The University of Nottingham/data/the300/mdpl2/mdpl2_rockstar_mvir1e14.csv"  # change to your file
-df = pd.read_csv(filename)
+print(f"Loading halo catalogue from {MDLP2_FILE}")
+df = pd.read_csv(MDLP2_FILE)
 positions = df[['x', 'y', 'z']].values  # shape: (N, 3)
-min_mass = min(df['mvir'])
+min_mass = min(df[MASS_TYPE])
+min_mass_str = f'{min_mass:.2e}'  # set minimum mass threshold for FoF
 
 # calculate linking length
 print(f"Minimum halo mass = {min_mass:.2e}")
@@ -64,9 +79,11 @@ else:
     all_positions = positions
     all_orig_indices = np.arange(len(positions))
 
+print("Positions", all_positions.shape, all_orig_indices.shape)
 # Step 3: KDTree and FoF linking
 tree = cKDTree(all_positions)
 pairs = tree.query_pairs(r=linking_length)
+print("Pairs found:", len(pairs))
 
 # Step 4: Build graph using original indices
 G = nx.Graph()
@@ -109,39 +126,41 @@ from itertools import product, combinations
 ngroup = 10  # number of halos to make up a supercluster
 
 # read MUSIC cluster coords
-filename = "/Users/meg/OneDrive - The University of Nottingham/data/the300/mdpl2/MUSIC_PLANCK_centers.txt"  # change to your file
+# filename = "/Users/meg/OneDrive - The University of Nottingham/data/the300/mdpl2/MUSIC_PLANCK_centers.txt"  # change to your file
 
 df_massive = pd.read_csv(
-    filename, 
+    CENTERS_FILE, 
     delim_whitespace=True, 
     comment="#",
     names=['haloId', 'x', 'y', 'z']
 )
 
-filename = "/Users/meg/OneDrive - The University of Nottingham/data/the300/mdpl2/NewSample_centres.txt"  # change to your file
+# filename = "/Users/meg/OneDrive - The University of Nottingham/data/the300/mdpl2/NewSample_centres.txt"  # change to your file
 
 df_mc = pd.read_csv(
-    filename, 
+    NEW_SAMPLE_FILE, 
     delim_whitespace=True, 
     comment="#",
     names=['haloId', 'x', 'y', 'z']
 )
 # Create sets of IDs
-massive_ids = set(df_massive['haloId'])
-mc_ids = set(df_mc['haloId'])
+massive_ids = set(df_massive['haloId']) # ids from 300 original sample
+mc_ids = set(df_mc['haloId']) # ids from new sample file
 
 # Determine membership
 in_both = massive_ids & mc_ids
 only_massive = massive_ids - mc_ids
 only_ext = mc_ids - massive_ids
-
+print(f"Number of massive halos in both samples: {len(in_both)}")
+print(f"Number of massive halos only in massive sample: {len(only_massive)}")
+print(f"Number of massive halos only in extended sample: {len(only_ext)}")
 # Label each dataframe correctly
 df_massive['source'] = 'massive'
 
 # Only keep 'mc' entries that are not already in 'massive'
 df_mc_ext = df_mc[~df_mc['haloId'].isin(massive_ids)].copy()
 df_mc_ext['source'] = 'ext'
-
+#sys.exit()
 # Combine the dataframes
 df_combined = pd.concat([df_massive, df_mc_ext], ignore_index=True)
 
@@ -204,7 +223,7 @@ for gid in group_ids:
 ax.set_xlabel('X [Mpc/h]')
 ax.set_ylabel('Y [Mpc/h]')
 ax.set_zlabel('Z [Mpc/h]')
-ax.set_title(f'FoF Groups with >{ngroup} Haloes (M_vir > {min_mass:.0e} M_sun/h) and linking length {linking_length:.1f} Mpc')
+ax.set_title(f'FoF Groups with >{ngroup} Haloes ({MASS_TYPE} > {min_mass_str} M_sun/h) and linking length {linking_length:.1f} Mpc')
 
 
 # Set axis limits to [0, 1000] and force equal aspect ratio
@@ -223,7 +242,7 @@ def draw_wire_cube(ax, bounds=(0, 1000)):
 draw_wire_cube(ax)
 
 plt.tight_layout()
-plt.savefig('MDPL2_sc_fof10mpc.pdf',bbox_inches='tight')
+plt.savefig(f'{OUTPUT_PATH}/MDPL2_sc_fof10mpc-{MASS_TYPE}={min_mass_str}.{OUTPUT_TYPE}',bbox_inches='tight')
 plt.show()
 plt.close()
 
@@ -260,6 +279,7 @@ def process_supercluster(scid, df, df_massive, output_path=".", plot=False):
         return None
     
     sc_positions = sc[['x', 'y', 'z']].values
+    print(f"Processing supercluster {scid} with {len(sc)} members.\n{sc}")
     sc_pos_set = set(map(tuple, sc_positions))
     
     df_massive_in_sc = df_massive[df_massive.apply(
@@ -286,7 +306,7 @@ def process_supercluster(scid, df, df_massive, output_path=".", plot=False):
         sc['most_massive_dist'] = np.nan
         sc['most_massive_id'] = None
     else:
-        idx_max_mass = df_sc_full['mvir'].idxmax()
+        idx_max_mass = df_sc_full[MASS_TYPE].idxmax()
         most_massive = df_sc_full.loc[idx_max_mass]
         most_massive_pos = most_massive[['x', 'y', 'z']].values
         most_massive_id = most_massive['rockstarid']
@@ -296,7 +316,7 @@ def process_supercluster(scid, df, df_massive, output_path=".", plot=False):
         sc['most_massive_id'] = most_massive_id
 
     # Format output
-    selected_data = sc[['rockstarid', 'x', 'y', 'z', 'mvir', 'nearest_massive_dist', 'nearest_massive_id', 'most_massive_dist']].copy()
+    selected_data = sc[['rockstarid', 'x', 'y', 'z', MASS_TYPE, 'nearest_massive_dist', 'nearest_massive_id', 'most_massive_dist']].copy()
 
     selected_data['nearest_massive_id'] = selected_data['nearest_massive_id'].apply(
         lambda x: f"{int(x):>12}" if pd.notnull(x) else f"{'-':>12}"
@@ -305,16 +325,16 @@ def process_supercluster(scid, df, df_massive, output_path=".", plot=False):
     selected_data['x'] = selected_data['x'].map(lambda x: f"{x:>8.2f}")
     selected_data['y'] = selected_data['y'].map(lambda x: f"{x:>8.2f}")
     selected_data['z'] = selected_data['z'].map(lambda x: f"{x:>8.2f}")
-    selected_data['mvir'] = selected_data['mvir'].map(lambda x: f"{x:>11.2e}")
+    selected_data[MASS_TYPE] = selected_data[MASS_TYPE].map(lambda x: f"{x:>11.2e}")
     selected_data['nearest_massive_dist'] = selected_data['nearest_massive_dist'].map(lambda x: f"{x:>10.2f}")
     selected_data['most_massive_dist'] = selected_data['most_massive_dist'].map(lambda x: f"{x:>12.2f}")
     
     lines = selected_data.apply(lambda row: " ".join(row.values), axis=1)
 
     # Write to file
-    filename = f"{output_path}/sc{scid}_members.txt"
+    filename = f"{output_path}/sc{scid}_members-{MASS_TYPE}={min_mass_str}.txt"
     header1 = f"# halos with M>M^14 Msun/h for SC{scid}\n"
-    header2 = f"{'rockstarid':>10} {'x':>8} {'y':>8} {'z':>8}  {'mvir':>10} {'d_nearest_300':>10} {'nearest_300':>12} {'d_mostmassive':>8}"
+    header2 = f"{'rockstarid':>10} {'x':>8} {'y':>8} {'z':>8}  {MASS_TYPE:>10} {'d_nearest_300':>10} {'nearest_300':>12} {'d_mostmassive':>8}"
     
     with open(filename, "w") as f:
         f.write(header1 + header2 + "\n")
@@ -408,9 +428,9 @@ def process_supercluster(scid, df, df_massive, output_path=".", plot=False):
         ax.legend(handles=legend_elements, loc='upper right')
 
         plt.tight_layout()
-        plt.savefig(f"{output_path}/sc{scid}.pdf", bbox_inches='tight')
+        plt.savefig(f"{output_path}/sc{scid}-{MASS_TYPE}={min_mass_str}.{OUTPUT_TYPE}", bbox_inches='tight')
         plt.close()
-        print(f"Plot saved to: {output_path}/sc{scid}.pdf")
+        print(f"Plot saved to: {output_path}/sc{scid}-{MASS_TYPE}={min_mass_str}.{OUTPUT_TYPE}")
 
     
     return sc
@@ -446,11 +466,11 @@ for gid in valid_group_ids:
         'massive_members': ','.join(map(str, matching_halos)) if matching_halos else ''
     }
     output_rows.append(row)
-    process_supercluster(gid, df, df_massive, output_path=".", plot=True)
+    process_supercluster(gid, df, df_massive, output_path=OUTPUT_PATH, plot=True)
 
 # Define file and header
-output_file = 'superclusters_summary.txt'
-title_comment = f"# FoF Groups with >{ngroup} Haloes (M_vir > {min_mass:.0e} M_sun/h) and linking length {linking_length:.1f} Mpc/h\n"
+output_file = f'{OUTPUT_PATH}/superclusters_summary-{MASS_TYPE}={min_mass_str}.txt'
+title_comment = f"# FoF Groups with >{ngroup} Haloes ({MASS_TYPE} > {min_mass_str} M_sun/h) and linking length {linking_length:.1f} Mpc/h\n"
 column_headers = ['sc_id', 'x_mean', 'y_mean', 'z_mean', 'n_halo', 'The300']
 
 # Define fixed widths for alignment
@@ -645,12 +665,11 @@ else:
     nearby_haloes_sorted = nearby_haloes.sort_values(by='distance')
 
     # Format mvir as scientific notation with 2 decimals, distance as float with 2 decimals
-    nearby_haloes_sorted['mvir'] = nearby_haloes_sorted['mvir'].map(lambda x: f"{x:.2e}")
+    nearby_haloes_sorted[MASS_TYPE] = nearby_haloes_sorted[MASS_TYPE].map(lambda x: f"{x:.2e}")
     nearby_haloes_sorted['distance'] = nearby_haloes_sorted['distance'].map(lambda x: f"{x:.2f}")
 
     print(f"\nCluster {target_id}\n")
-    print(nearby_haloes_sorted[['rockstarid', 'mvir', 'distance']].to_string(index=False))
-
+    print(nearby_haloes_sorted[['rockstarid', MASS_TYPE, 'distance']].to_string(index=False))
 
 
 
@@ -680,7 +699,7 @@ for _, row in df_massive.iterrows():
 ax.set_xlabel('X [Mpc/h]')
 ax.set_ylabel('Y [Mpc/h]')
 ax.set_zlabel('Z [Mpc/h]')
-ax.set_title(f'FoF Groups with >{ngroup} Haloes (M_vir > {min_mass:.0e} M_sun/h) and linking length {linking_length:.1f} Mpc/h')
+ax.set_title(f'FoF Groups with >{ngroup} Haloes ({MASS_TYPE} > {min_mass_str} M_sun/h) and linking length {linking_length:.1f} Mpc/h')
 
 # Set axis limits to [0, 1000] and force equal aspect ratio
 ax.set_xlim(0, 1000)
@@ -720,10 +739,10 @@ import numpy as np
 # use with care
 #############################################
 
-filename = "/Users/meg/OneDrive - The University of Nottingham/data/the300/mdpl2/NewSample_centres.txt"  # change to your file
+# filename = "/Users/meg/OneDrive - The University of Nottingham/data/the300/mdpl2/NewSample_centres.txt"  # change to your file
 
 df_mc = pd.read_csv(
-    filename, 
+    NEW_SAMPLE_FILE, 
     delim_whitespace=True, 
     comment="#",
     names=['haloId', 'x', 'y', 'z']
@@ -896,7 +915,7 @@ plot_box(
 
 
 fig.show()
-fig.write_html('plot.html')
+fig.write_html(f'{OUTPUT_PATH}/plot-{MASS_TYPE}={min_mass_str}.html')
 
 
 
