@@ -1,2 +1,13 @@
 out
 .vscode/
+*.csv
+*.png
+*.dat
+*.pdf
+*.zip
+*.html
+density/dr2.out
+density/den512_z4.fdat
+density/denmerge
+density/denread
+megan/

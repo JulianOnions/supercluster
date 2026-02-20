@@ -410,7 +410,7 @@ def process_supercluster(scid, df, df_massive, output_path=".", plot=False, min_
         massive_positions = df_massive_in_sc[['x', 'y', 'z']].values
         massive_ids = df_massive_in_sc['haloId'].values
         massive_tree = cKDTree(massive_positions)
-        distances, indices = massive_tree.query(sc_positions, k=1)
+        distances, indices = massive_tree.query(sc_positions, k=1, distance_upper_bound=np.inf)
     
         sc['nearest_massive_dist'] = distances
         sc['nearest_massive_id'] = [massive_ids[i] for i in indices]
