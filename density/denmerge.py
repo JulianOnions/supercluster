@@ -32,7 +32,7 @@ def process_density_file(input_file):
             # Read slice with Fortran unformatted record markers [cite: 2, 7]
             _ = np.fromfile(f, dtype=np.int32, count=1)
             rho_slice = np.fromfile(f, dtype=np.float32, count=grid*grid)
-            rho_slice = rho_slice.reshape((grid, grid), order='F')
+            rho_slice = rho_slice.reshape((grid, grid))
             _ = np.fromfile(f, dtype=np.int32, count=1)
 
             # Track global max and coordinates [cite: 2, 3, 8, 9]
@@ -47,7 +47,7 @@ def process_density_file(input_file):
 
             # Summing values into the smaller grid [cite: 9, 10]
             kk_small = (kk - 1) // ishrink
-            reshaped = rho_slice.reshape(ng, ishrink, ng, ishrink, order='F')
+            reshaped = rho_slice.reshape(ng, ishrink, ng, ishrink)
             reduced_slice = reshaped.sum(axis=(1, 3))
             rhos[:, :, kk_small] += reduced_slice
 

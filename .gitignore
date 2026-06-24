@@ -6,6 +6,8 @@ out
 *.pdf
 *.zip
 *.html
+*.npy
+
 density/dr2.out
 density/den512_z4.fdat
 density/denmerge
