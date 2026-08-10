@@ -1,0 +1,17 @@
+Work on the gird 2048^3 which is 1Gpc
+each cell is therefore 0,5 Mpc
+
+Make new grid from summing a cube and averaging it in 8mpc lumps, so 16 cells.
+Plot histogram - width is sigma8 ish
+tail of curve is the most massive things
+Colour in those cells above some threshold - e.g. 10 * mean density
+
+Iterate over the grid reducing depth by averaging
+
+
+= new stuff =
+Add 300 haloes to Plot
+
+= new new stuff ==
+
+Use each 300 halo centres as starting points and find how many and what volume they end up with.

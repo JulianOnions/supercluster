@@ -14,7 +14,7 @@ python compare_methods.py dmdens128.npy mdpl2_rockstar_mvir1e14.csv \
     --centers MUSIC_PLANCK_centers.txt \
     --ff-cutoff 3.0 \
     --ff-n-peaks 50 \
-    --fof-linking-length 15.0 \
+    --fof-b-factor 0.4 \
     --fof-centers-radius 15.0 \
     --box-size 1000.0 \
     --plotfile comparison.png
@@ -186,7 +186,7 @@ def fof_periodic(pos, linking_length, box_size):
 
 def run_fof(halo_csv, center_coords, center_ids, linking_length,
             box_size, centers_radius, min_members):
-    print(f"\n── FoF  (linking length {linking_length} Mpc/h) ──────────────────────────")
+    print(f"\n── FoF  (linking length {linking_length:.3f} Mpc/h) ────────────────────────")
     df  = pd.read_csv(halo_csv)
     pos = df[['x', 'y', 'z']].values.astype(np.float64)
     print(f"  Halos loaded : {len(df):,}")
@@ -268,12 +268,12 @@ def compare(ff, fof, center_ids):
     print("\n── Cross-method centre recovery ──────────────────────────────────")
     n = len(center_ids)
     print(f"  Both methods    : {both.sum():4d} / {n}  ({100*both.sum()/n:.1f}%)")
-    print(f"  FloodFill only  : {ff_only.sum():4d} / {n}  ({100*ff_only.sum()/n:.1f}%)")
+    print(f"  Floodfill only  : {ff_only.sum():4d} / {n}  ({100*ff_only.sum()/n:.1f}%)")
     print(f"  FoF only        : {fof_only.sum():4d} / {n}  ({100*fof_only.sum()/n:.1f}%)")
     print(f"  Neither         : {neither.sum():4d} / {n}  ({100*neither.sum()/n:.1f}%)")
 
     if ff_only.sum():
-        print(f"  IDs FloodFill-only: {center_ids[ff_only].tolist()}")
+        print(f"  IDs Floodfill-only: {center_ids[ff_only].tolist()}")
     if fof_only.sum():
         print(f"  IDs FoF-only      : {center_ids[fof_only].tolist()}")
     if neither.sum():
@@ -323,7 +323,7 @@ def plot_comparison(ff, fof, comp, center_coords, center_ids,
     max_c   = max(ff_cpc.max() if len(ff_cpc) else 1,
                   fof_cpc.max() if len(fof_cpc) else 1)
     bins = np.arange(1, max_c + 2) - 0.4
-    ax.hist(ff_cpc,  bins=bins,        alpha=0.7, color=BLUE, label=f'FloodFill  (n={len(ff_cpc)})',
+    ax.hist(ff_cpc,  bins=bins,        alpha=0.7, color=BLUE, label=f'FloodFill (n={len(ff_cpc)})',
             edgecolor='white', linewidth=0.5)
     ax.hist(fof_cpc, bins=bins + 0.4,  alpha=0.7, color=RED,  label=f'FoF (n={len(fof_cpc)})',
             edgecolor='white', linewidth=0.5)
@@ -422,8 +422,8 @@ def plot_comparison(ff, fof, comp, center_coords, center_ids,
                    loc='center', cellLoc='center')
     tbl.auto_set_font_size(False)
     tbl.set_fontsize(8.5)
-    tbl.scale(1, 1.7)
     tbl.auto_set_column_width(col=list(range(3)))
+    tbl.scale(1, 1.7)
     # Header styling
     for j in range(3):
         tbl[(0, j)].set_facecolor('#37474F')
@@ -434,7 +434,7 @@ def plot_comparison(ff, fof, comp, center_coords, center_ids,
     ax.set_title("Summary scorecard", fontsize=10, pad=12)
 
     fig.suptitle(
-        f"Flood Fill (cutoff {ff_cutoff}× mean)  vs  FoF (linking length {fof_ll} Mpc/h)"
+        f"Flood Fill (cutoff {ff_cutoff}× mean)  vs  FoF (linking length {fof_ll:0.2f} Mpc/h)"
         f"  |  {n_total} reference centres",
         fontsize=12, fontweight='bold', y=1.01
     )
@@ -461,12 +461,13 @@ def main():
                     help="Number of peaks for flood fill (default: 50)")
     ap.add_argument("--ff-min-distance",    type=int,   default=5,
                     help="Min voxel distance between FF peaks (default: 5)")
-    ap.add_argument("--fof-linking-length", type=float, default=15.0,
-                    help="FoF linking length in Mpc/h (default: 15.0)")
+    ap.add_argument("--fof-b-factor",       type=float, default=0.4,
+                    help="FoF linking length as fraction of mean inter-particle distance "
+                         "(default: 0.4; typical halo-finding uses 0.2, superclusters ~0.3-0.7)")
     ap.add_argument("--fof-centers-radius", type=float, default=15.0,
                     help="Max distance Mpc/h to match a centre to a FoF halo (default: 15.0)")
-    ap.add_argument("--fof-min-members",    type=int,   default=2,
-                    help="Min halos per FoF group (default: 2)")
+    ap.add_argument("--fof-min-members",    type=int,   default=5,
+                    help="Min halos per FoF group (default: 5)")
     ap.add_argument("--box-size",           type=float, default=1000.0,
                     help="Periodic box side length in Mpc (default: 1000)")
     ap.add_argument("--plotfile",           type=str,
@@ -489,8 +490,15 @@ def main():
     # ── Run methods ───────────────────────────────────────────────────────────
     ff  = run_flood_fill(field, vox, center_ids,
                          args.ff_cutoff, args.ff_n_peaks, args.ff_min_distance)
+    # Mean inter-particle distance: d = box_size / N^(1/3)
+    # Compute N from halo CSV row count
+    _n_halos = sum(1 for _ in open(args.halo_csv)) - 1  # subtract header
+    mean_sep = args.box_size / (_n_halos ** (1/3))
+    linking_length = args.fof_b_factor * mean_sep
+    print(f"\nFoF linking length: {args.fof_b_factor} × {mean_sep:.3f} Mpc/h "
+          f"(mean sep) = {linking_length:.3f} Mpc/h  [{_n_halos:,} halos]")
     fof = run_fof(args.halo_csv, center_coords, center_ids,
-                  args.fof_linking_length, args.box_size,
+                  linking_length, args.box_size,
                   args.fof_centers_radius, args.fof_min_members)
 
     # ── Cross-compare ─────────────────────────────────────────────────────────
@@ -498,7 +506,7 @@ def main():
 
     # ── Plot ──────────────────────────────────────────────────────────────────
     plot_comparison(ff, fof, comp, center_coords, center_ids,
-                    args.ff_cutoff, args.fof_linking_length, args.plotfile)
+                    args.ff_cutoff, linking_length, args.plotfile)
 
 
 main()
