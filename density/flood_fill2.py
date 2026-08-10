@@ -78,7 +78,8 @@ def main():
     argument_parser.add_argument("--cutoff", type=float, required=True, help="Cutoff value for flood fill")
     argument_parser.add_argument("--n-peaks", type=int, default=3, help="Number of top peaks to flood-fill (default: 3)")
     argument_parser.add_argument("--min-distance", type=int, default=5, help="Minimum voxel separation between peaks (default: 5)")
-    argument_parser.add_argument("--plotfile", type=str, help="Path to save the plot of the results") 
+    argument_parser.add_argument("--plotfile", type=str, help="Path to save the plot of the results")
+    argument_parser.add_argument("--clusters", type=str, help="path to the 300 clusters file") 
     args = argument_parser.parse_args()
  
     field = np.load(args.input_field)
