@@ -298,72 +298,133 @@ def compare(ff, fof, center_ids):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED, GREY):
+    """
+    3D plot showing:
+      - All FoF halo-halo links as dim grey lines (background structure)
+      - Top superclusters highlighted: coloured links + filled ellipsoid bounding volume
+      - MUSIC_PLANCK centres as large markers coloured by recovery status
+    """
+    from scipy.spatial import ConvexHull
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
     ax.tick_params(colors='#aaaaaa', labelsize=5)
+    ax.set_facecolor('#0d1117')
+    for pane in (ax.xaxis.pane, ax.yaxis.pane, ax.zaxis.pane):
+        pane.fill = False
+        pane.set_edgecolor('#2a313c')
 
-    halo_pos   = fof['halo_pos']          # (N_halos, 3)
-    halo_pairs = fof['halo_links']        # (M, 2) index pairs into halo_pos
-    labels     = fof['labels']            # group id per halo (-1 = singleton)
+    halo_pos   = fof['halo_pos']
+    halo_pairs = fof['halo_links']
+    labels     = fof['labels']
     half_box   = args_box / 2.0
+    rng        = np.random.default_rng(42)
 
-    # Sub-sample for speed: keep at most MAX_LINKS pairs, preferring grouped ones
-    MAX_LINKS = 12_000
-    grouped_mask = (labels[halo_pairs[:, 0]] >= 0) & (labels[halo_pairs[:, 1]] >= 0)
-    grouped_pairs   = halo_pairs[grouped_mask]
-    ungrouped_pairs = halo_pairs[~grouped_mask]
+    # ── Identify top superclusters by halo count ──────────────────────────────
+    TOP_N     = 25      # number of superclusters to highlight
+    MAX_LINKS = 8_000   # total background links to draw
 
-    rng = np.random.default_rng(42)
-    if len(grouped_pairs) > MAX_LINKS:
-        idx = rng.choice(len(grouped_pairs), MAX_LINKS, replace=False)
-        grouped_pairs = grouped_pairs[idx]
-    n_ungrouped_show = min(len(ungrouped_pairs), max(0, MAX_LINKS - len(grouped_pairs)))
-    if n_ungrouped_show > 0:
-        idx = rng.choice(len(ungrouped_pairs), n_ungrouped_show, replace=False)
-        ungrouped_pairs = ungrouped_pairs[idx]
-    else:
-        ungrouped_pairs = ungrouped_pairs[:0]
+    unique_groups, group_counts = np.unique(labels[labels >= 0], return_counts=True)
+    order      = np.argsort(group_counts)[::-1]
+    top_groups = set(unique_groups[order[:TOP_N]].tolist())
 
-    # Draw ungrouped links (dim grey)
-    for i, j in ungrouped_pairs:
+    # Assign a distinct colour to each top group
+    palette     = plt.cm.tab20(np.linspace(0, 1, TOP_N))
+    top_color   = {g: palette[k] for k, g in
+                   enumerate(unique_groups[order[:TOP_N]].tolist())}
+
+    # ── Background: all halo links in dim grey (sub-sampled) ─────────────────
+    bg_mask  = ~((np.isin(labels[halo_pairs[:, 0]], list(top_groups))) |
+                  (np.isin(labels[halo_pairs[:, 1]], list(top_groups))))
+    bg_pairs = halo_pairs[bg_mask]
+    if len(bg_pairs) > MAX_LINKS:
+        bg_pairs = bg_pairs[rng.choice(len(bg_pairs), MAX_LINKS, replace=False)]
+
+    for i, j in bg_pairs:
         p0, p1 = halo_pos[i], halo_pos[j]
         if np.any(np.abs(p1 - p0) > half_box):
             continue
         ax.plot([p0[0], p1[0]], [p0[1], p1[1]], [p0[2], p1[2]],
-                color='#444444', linewidth=0.25, alpha=0.2)
+                color='#333a47', linewidth=0.2, alpha=0.35)
 
-    # Draw grouped halo links (coloured by group membership)
-    # Assign a consistent colour per group using a cycling palette
-    unique_groups = np.unique(labels[labels >= 0])
-    palette = plt.cm.tab20(np.linspace(0, 1, max(len(unique_groups), 1)))
-    group_color = {g: palette[k % len(palette)] for k, g in enumerate(unique_groups)}
+    # ── Highlighted superclusters: links + convex hull ────────────────────────
+    legend_patches = []
+    for gid, color in top_color.items():
+        member_idx = np.where(labels == gid)[0]
+        pts = halo_pos[member_idx]
 
-    for i, j in grouped_pairs:
-        p0, p1 = halo_pos[i], halo_pos[j]
-        if np.any(np.abs(p1 - p0) > half_box):
+        # Skip clusters that wrap across the box (extent > half_box)
+        if np.any(pts.max(axis=0) - pts.min(axis=0) > half_box):
             continue
-        gi = int(labels[i])
-        c  = group_color.get(gi, (0.5, 0.5, 0.5, 1.0))
-        ax.plot([p0[0], p1[0]], [p0[1], p1[1]], [p0[2], p1[2]],
-                color=c, linewidth=0.7, alpha=0.6)
 
-    # Overlay MUSIC_PLANCK centres as large markers coloured by recovery status
+        # Draw FoF links within this supercluster
+        sc_pairs = halo_pairs[
+            np.isin(labels[halo_pairs[:, 0]], [gid]) &
+            np.isin(labels[halo_pairs[:, 1]], [gid])
+        ]
+        for i, j in sc_pairs:
+            p0, p1 = halo_pos[i], halo_pos[j]
+            ax.plot([p0[0], p1[0]], [p0[1], p1[1]], [p0[2], p1[2]],
+                    color=color, linewidth=1.2, alpha=0.9)
+
+        # Scatter member halos
+        ax.scatter(pts[:, 0], pts[:, 1], pts[:, 2],
+                   c=[color], s=12, alpha=0.9, linewidths=0,
+                   depthshade=False)
+
+        # Convex hull as translucent filled faces (needs ≥4 points)
+        if len(pts) >= 4:
+            try:
+                hull  = ConvexHull(pts)
+                verts = [pts[simplex] for simplex in hull.simplices]
+                hull_rgb = (*color[:3], 0.12)   # same hue, very transparent
+                poly = Poly3DCollection(verts, alpha=0.12,
+                                        facecolor=color[:3],
+                                        edgecolor=(*color[:3], 0.4),
+                                        linewidth=0.3)
+                ax.add_collection3d(poly)
+            except Exception:
+                pass  # degenerate hull — skip silently
+
+        # Label at the centroid
+        cx, cy, cz = pts.mean(axis=0)
+        n_h = len(member_idx)
+        ax.text(cx, cy, cz, f" SC{n_h}", fontsize=5,
+                color=color, ha='left', va='bottom')
+
+        from matplotlib.patches import Patch
+        legend_patches.append(Patch(facecolor=color, label=f'{n_h} halos'))
+
+    # ── MUSIC_PLANCK centres ──────────────────────────────────────────────────
     color_map  = {'both': GREEN, 'ff_only': BLUE, 'fof_only': RED, 'neither': GREY}
     marker_map = {'both': 'o',   'ff_only': 's',  'fof_only': '^', 'neither': 'v'}
     for label, mask in comp.items():
         if mask.sum() == 0:
             continue
+        if label == 'neither':
+            continue  # skip plotting neither (too many points)
         ax.scatter(center_coords[mask, 0], center_coords[mask, 1],
                    center_coords[mask, 2],
-                   c=color_map[label], s=22, alpha=1.0, linewidths=0.4,
+                   c=color_map[label], s=30, alpha=1.0, linewidths=0.5,
                    edgecolors='white', marker=marker_map[label],
-                   depthshade=False, zorder=5,
-                   label=label.replace('_', ' ').title())
+                   depthshade=False, zorder=10)
 
-    n_shown = len(grouped_pairs) + len(ungrouped_pairs)
     ax.set_xlabel('x [Mpc/h]', color='#888888', fontsize=6, labelpad=1)
     ax.set_ylabel('y [Mpc/h]', color='#888888', fontsize=6, labelpad=1)
     ax.set_zlabel('z [Mpc/h]', color='#888888', fontsize=6, labelpad=1)
-    ax.set_title(f'FoF halo links (3D)  —  {n_shown:,} shown', fontsize=10)
-    ax.legend(fontsize=6, markerscale=1.3, loc='upper left', title='Centres')
+    ax.set_title(f'Top {TOP_N} superclusters with convex hulls', fontsize=10, color='#cccccc')
+
+    # Two legend sections: superclusters + centre types
+    from matplotlib.lines  import Line2D
+    centre_handles = [
+        Line2D([0],[0], marker=marker_map[k], color='w',
+               markerfacecolor=color_map[k], markersize=5,
+               label=k.replace('_',' ').title())
+        for k in ['both','ff_only','fof_only','neither']
+    ]
+    ax.legend(handles=centre_handles + legend_patches,
+              fontsize=5, loc='upper left', ncol=2,
+              facecolor='#1a1f28', labelcolor='white',
+              title='Centres / SCs', title_fontsize=5)
     ax.view_init(elev=20, azim=35)
 
 
