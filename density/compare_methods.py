@@ -181,7 +181,7 @@ def fof_periodic(pos, linking_length, box_size):
     group_of_root  = {r: (gid if cnt > 1 else -1)
                       for gid, (r, cnt) in enumerate(zip(unique, counts))}
     labels = np.array([group_of_root[roots[i]] for i in range(N)], dtype=np.int32)
-    return labels
+    return labels, pairs
 
 
 def run_fof(halo_csv, center_coords, center_ids, linking_length,
@@ -191,7 +191,7 @@ def run_fof(halo_csv, center_coords, center_ids, linking_length,
     pos = df[['x', 'y', 'z']].values.astype(np.float64)
     print(f"  Halos loaded : {len(df):,}")
 
-    labels = fof_periodic(pos, linking_length, box_size)
+    labels, halo_pairs = fof_periodic(pos, linking_length, box_size)
 
     if min_members > 2:
         unique, counts = np.unique(labels[labels >= 0], return_counts=True)
@@ -251,6 +251,7 @@ def run_fof(halo_csv, center_coords, center_ids, linking_length,
         'group_of_center' : fof_group_of_center,
         'n_centers_arr'   : agg['n_centers'].values,
         'center_links'    : center_links,
+        'halo_links'      : halo_pairs,   # all FoF pairs between halos
     }
 
 
@@ -297,57 +298,72 @@ def compare(ff, fof, center_ids):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED, GREY):
-    ax.tick_params(colors="#111111", labelsize=5)
+    ax.tick_params(colors='#aaaaaa', labelsize=5)
 
-    links    = fof['center_links']       # (M, 2) index pairs
-    group_of = fof['group_of_center']    # group id per centre (-1 = unmatched)
-    half_box = args_box / 2.0
+    halo_pos   = fof['halo_pos']          # (N_halos, 3)
+    halo_pairs = fof['halo_links']        # (M, 2) index pairs into halo_pos
+    labels     = fof['labels']            # group id per halo (-1 = singleton)
+    half_box   = args_box / 2.0
 
-    for i, j in links:
-        gi, gj = group_of[i], group_of[j]
-        same_group = (gi >= 0) and (gi == gj)
-        x0, y0, z0 = center_coords[i]
-        x1, y1, z1 = center_coords[j]
-        # Skip wrap-around edges
-        if abs(x1-x0) > half_box or abs(y1-y0) > half_box or abs(z1-z0) > half_box:
+    # Sub-sample for speed: keep at most MAX_LINKS pairs, preferring grouped ones
+    MAX_LINKS = 12_000
+    grouped_mask = (labels[halo_pairs[:, 0]] >= 0) & (labels[halo_pairs[:, 1]] >= 0)
+    grouped_pairs   = halo_pairs[grouped_mask]
+    ungrouped_pairs = halo_pairs[~grouped_mask]
+
+    rng = np.random.default_rng(42)
+    if len(grouped_pairs) > MAX_LINKS:
+        idx = rng.choice(len(grouped_pairs), MAX_LINKS, replace=False)
+        grouped_pairs = grouped_pairs[idx]
+    n_ungrouped_show = min(len(ungrouped_pairs), max(0, MAX_LINKS - len(grouped_pairs)))
+    if n_ungrouped_show > 0:
+        idx = rng.choice(len(ungrouped_pairs), n_ungrouped_show, replace=False)
+        ungrouped_pairs = ungrouped_pairs[idx]
+    else:
+        ungrouped_pairs = ungrouped_pairs[:0]
+
+    # Draw ungrouped links (dim grey)
+    for i, j in ungrouped_pairs:
+        p0, p1 = halo_pos[i], halo_pos[j]
+        if np.any(np.abs(p1 - p0) > half_box):
             continue
-        color = GREEN  if same_group else '#555555'
-        lw    = 1.3    if same_group else 0.35
-        alpha = 0.85   if same_group else 0.25
-        print(f"  Plotting link: ({x0:.1f}, {y0:.1f}, {z0:.1f}) -> ({x1:.1f}, {y1:.1f}, {z1:.1f})")
-        ax.plot([x0, x1], [y0, y1], [z0, z1],
-                color=color, linewidth=lw, alpha=alpha)
+        ax.plot([p0[0], p1[0]], [p0[1], p1[1]], [p0[2], p1[2]],
+                color='#444444', linewidth=0.25, alpha=0.2)
 
-    # Scatter centres on top, coloured by recovery status
-    color_map = {
-        'both'    : GREEN,
-        'ff_only' : BLUE,
-        'fof_only': RED,
-        'neither' : GREY,
-    }
-    marker_map = {
-        "both": 'o',
-        "ff_only": 's',
-        "fof_only": '^',
-        "neither": 'v',
-    }
+    # Draw grouped halo links (coloured by group membership)
+    # Assign a consistent colour per group using a cycling palette
+    unique_groups = np.unique(labels[labels >= 0])
+    palette = plt.cm.tab20(np.linspace(0, 1, max(len(unique_groups), 1)))
+    group_color = {g: palette[k % len(palette)] for k, g in enumerate(unique_groups)}
+
+    for i, j in grouped_pairs:
+        p0, p1 = halo_pos[i], halo_pos[j]
+        if np.any(np.abs(p1 - p0) > half_box):
+            continue
+        gi = int(labels[i])
+        c  = group_color.get(gi, (0.5, 0.5, 0.5, 1.0))
+        ax.plot([p0[0], p1[0]], [p0[1], p1[1]], [p0[2], p1[2]],
+                color=c, linewidth=0.7, alpha=0.6)
+
+    # Overlay MUSIC_PLANCK centres as large markers coloured by recovery status
+    color_map  = {'both': GREEN, 'ff_only': BLUE, 'fof_only': RED, 'neither': GREY}
+    marker_map = {'both': 'o',   'ff_only': 's',  'fof_only': '^', 'neither': 'v'}
     for label, mask in comp.items():
         if mask.sum() == 0:
             continue
         ax.scatter(center_coords[mask, 0], center_coords[mask, 1],
                    center_coords[mask, 2],
-                   c=color_map[label], s=14, alpha=0.9, linewidths=0,
-                   marker=marker_map[label],
-                   depthshade=False, zorder=2,
+                   c=color_map[label], s=22, alpha=1.0, linewidths=0.4,
+                   edgecolors='white', marker=marker_map[label],
+                   depthshade=False, zorder=5,
                    label=label.replace('_', ' ').title())
 
-    ax.set_xlabel("x", color='#888888', fontsize=6, labelpad=1)
-    ax.set_ylabel("y", color='#888888', fontsize=6, labelpad=1)
-    ax.set_zlabel("z", color='#888888', fontsize=6, labelpad=1)
-    ax.set_title(f"FoF links (3D)  —  {len(links)} links", fontsize=10) #, color='white')
-    ax.legend(fontsize=6, markerscale=1.3, #facecolor='#1a1f28',
-              #labelcolor='white',
-              loc='upper left')
+    n_shown = len(grouped_pairs) + len(ungrouped_pairs)
+    ax.set_xlabel('x [Mpc/h]', color='#888888', fontsize=6, labelpad=1)
+    ax.set_ylabel('y [Mpc/h]', color='#888888', fontsize=6, labelpad=1)
+    ax.set_zlabel('z [Mpc/h]', color='#888888', fontsize=6, labelpad=1)
+    ax.set_title(f'FoF halo links (3D)  —  {n_shown:,} shown', fontsize=10)
+    ax.legend(fontsize=6, markerscale=1.3, loc='upper left', title='Centres')
     ax.view_init(elev=20, azim=35)
 
 
