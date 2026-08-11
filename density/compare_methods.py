@@ -355,7 +355,8 @@ def plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED
         # Skip clusters that wrap across the box (extent > half_box)
         if np.any(pts.max(axis=0) - pts.min(axis=0) > half_box):
             continue
-
+        ifig = plt.figure(figsize=(18, 11))
+        ax2 = ifig.add_subplot(111, projection='3d')
         # Draw FoF links within this supercluster
         sc_pairs = halo_pairs[
             np.isin(labels[halo_pairs[:, 0]], [gid]) &
@@ -365,23 +366,25 @@ def plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED
             p0, p1 = halo_pos[i], halo_pos[j]
             ax.plot([p0[0], p1[0]], [p0[1], p1[1]], [p0[2], p1[2]],
                     color=color, linewidth=1.2, alpha=0.9)
+            ax2.plot([p0[0], p1[0]], [p0[1], p1[1]], [p0[2], p1[2]], 
+                     color=color, linewidth=1.2, alpha=0.9)
 
         # Scatter member halos
         ax.scatter(pts[:, 0], pts[:, 1], pts[:, 2],
                    c=[color], s=12, alpha=0.9, linewidths=0,
                    depthshade=False)
-
+        ax2.scatter(pts[:, 0], pts[:, 1], pts[:, 2],
+                    c=[color], s=12, alpha=0.9, linewidths=0,
+                    depthshade=False)
         # Convex hull as translucent filled faces (needs ≥4 points)
         if len(pts) >= 4:
             try:
                 hull  = ConvexHull(pts)
-                verts = [pts[simplex] for simplex in hull.simplices]
-                hull_rgb = (*color[:3], 0.12)   # same hue, very transparent
-                poly = Poly3DCollection(verts, alpha=0.12,
-                                        facecolor=color[:3],
-                                        edgecolor=(*color[:3], 0.4),
-                                        linewidth=0.3)
-                ax.add_collection3d(poly)
+                verts = [pts[simplex] for simplex in hull.simplices]        
+                poly_kw = dict(alpha=0.12, facecolor=color[:3],
+                               edgecolor=(*color[:3], 0.4), linewidth=0.3)
+                ax.add_collection3d(Poly3DCollection(verts, **poly_kw))
+                ax2.add_collection3d(Poly3DCollection(verts, **poly_kw))
             except Exception:
                 pass  # degenerate hull — skip silently
 
@@ -390,7 +393,10 @@ def plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED
         n_h = len(member_idx)
         ax.text(cx, cy, cz, f" SC{n_h}", fontsize=5,
                 color=color, ha='left', va='bottom')
-
+        ax2.text(cx, cy, cz, f" SC{n_h}", fontsize=5,
+                 color=color, ha='left', va='bottom')
+        ifig.savefig(f"supercluster_{gid}.png", dpi=150, bbox_inches='tight')
+        plt.close(ifig)
         from matplotlib.patches import Patch
         legend_patches.append(Patch(facecolor=color, label=f'{n_h} halos'))
 
