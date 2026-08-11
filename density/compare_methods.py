@@ -228,6 +228,10 @@ def run_fof(halo_csv, center_coords, center_ids, linking_length,
     agg['center_ids'] = agg['_g'].map(lambda g: sc_cen.get(g, []))
     agg = agg.sort_values('mass_total', ascending=False).reset_index(drop=True)
 
+    # Compute FoF links directly between centres (periodic)
+    ctree = cKDTree(center_coords, boxsize=box_size)
+    center_links = ctree.query_pairs(linking_length, output_type='ndarray')  # shape (M,2)
+
     n_recovered   = int((fof_group_of_center >= 0).sum())
     n_with_center = int((agg['n_centers'] > 0).sum())
     n_groups      = len(agg)
@@ -246,6 +250,7 @@ def run_fof(halo_csv, center_coords, center_ids, linking_length,
         'n_with_center'   : n_with_center,
         'group_of_center' : fof_group_of_center,
         'n_centers_arr'   : agg['n_centers'].values,
+        'center_links'    : center_links,
     }
 
 
@@ -268,16 +273,16 @@ def compare(ff, fof, center_ids):
     print("\n── Cross-method centre recovery ──────────────────────────────────")
     n = len(center_ids)
     print(f"  Both methods    : {both.sum():4d} / {n}  ({100*both.sum()/n:.1f}%)")
-    print(f"  Floodfill only  : {ff_only.sum():4d} / {n}  ({100*ff_only.sum()/n:.1f}%)")
+    print(f"  FF only         : {ff_only.sum():4d} / {n}  ({100*ff_only.sum()/n:.1f}%)")
     print(f"  FoF only        : {fof_only.sum():4d} / {n}  ({100*fof_only.sum()/n:.1f}%)")
     print(f"  Neither         : {neither.sum():4d} / {n}  ({100*neither.sum()/n:.1f}%)")
 
     if ff_only.sum():
-        print(f"  IDs Floodfill-only: {center_ids[ff_only].tolist()}")
+        print(f"  IDs FF-only     : {center_ids[ff_only].tolist()}")
     if fof_only.sum():
-        print(f"  IDs FoF-only      : {center_ids[fof_only].tolist()}")
+        print(f"  IDs FoF-only    : {center_ids[fof_only].tolist()}")
     if neither.sum():
-        print(f"  IDs neither       : {center_ids[neither].tolist()}")
+        print(f"  IDs neither     : {center_ids[neither].tolist()}")
 
     return {
         'both'    : both,
@@ -291,17 +296,73 @@ def compare(ff, fof, center_ids):
 #  Plots
 # ═══════════════════════════════════════════════════════════════════════════════
 
+def plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED, GREY):
+    ax.tick_params(colors="#111111", labelsize=5)
+
+    links    = fof['center_links']       # (M, 2) index pairs
+    group_of = fof['group_of_center']    # group id per centre (-1 = unmatched)
+    half_box = args_box / 2.0
+
+    for i, j in links:
+        gi, gj = group_of[i], group_of[j]
+        same_group = (gi >= 0) and (gi == gj)
+        x0, y0, z0 = center_coords[i]
+        x1, y1, z1 = center_coords[j]
+        # Skip wrap-around edges
+        if abs(x1-x0) > half_box or abs(y1-y0) > half_box or abs(z1-z0) > half_box:
+            continue
+        color = GREEN  if same_group else '#555555'
+        lw    = 1.3    if same_group else 0.35
+        alpha = 0.85   if same_group else 0.25
+        print(f"  Plotting link: ({x0:.1f}, {y0:.1f}, {z0:.1f}) -> ({x1:.1f}, {y1:.1f}, {z1:.1f})")
+        ax.plot([x0, x1], [y0, y1], [z0, z1],
+                color=color, linewidth=lw, alpha=alpha)
+
+    # Scatter centres on top, coloured by recovery status
+    color_map = {
+        'both'    : GREEN,
+        'ff_only' : BLUE,
+        'fof_only': RED,
+        'neither' : GREY,
+    }
+    marker_map = {
+        "both": 'o',
+        "ff_only": 's',
+        "fof_only": '^',
+        "neither": 'v',
+    }
+    for label, mask in comp.items():
+        if mask.sum() == 0:
+            continue
+        ax.scatter(center_coords[mask, 0], center_coords[mask, 1],
+                   center_coords[mask, 2],
+                   c=color_map[label], s=14, alpha=0.9, linewidths=0,
+                   marker=marker_map[label],
+                   depthshade=False, zorder=2,
+                   label=label.replace('_', ' ').title())
+
+    ax.set_xlabel("x", color='#888888', fontsize=6, labelpad=1)
+    ax.set_ylabel("y", color='#888888', fontsize=6, labelpad=1)
+    ax.set_zlabel("z", color='#888888', fontsize=6, labelpad=1)
+    ax.set_title(f"FoF links (3D)  —  {len(links)} links", fontsize=10) #, color='white')
+    ax.legend(fontsize=6, markerscale=1.3, #facecolor='#1a1f28',
+              #labelcolor='white',
+              loc='upper left')
+    ax.view_init(elev=20, azim=35)
+
+
 def plot_comparison(ff, fof, comp, center_coords, center_ids,
-                    ff_cutoff, fof_ll, plotfile):
+                    ff_cutoff, fof_ll, box_size, plotfile):
     fig = plt.figure(figsize=(18, 11))
     gs  = gridspec.GridSpec(2, 3, figure=fig, hspace=0.42, wspace=0.35)
 
-    n_total = len(center_ids)
+    n_total  = len(center_ids)
+    args_box = box_size
     BLUE, RED, GREEN, GREY = '#2196F3', '#EF5350', '#43A047', '#9E9E9E'
 
     # ── 1. Centre recovery bar chart (top-left) ───────────────────────────────
     ax = fig.add_subplot(gs[0, 0])
-    categories = ['Both\nmethods', 'FloodFill\nonly', 'FoF\nonly', 'Neither']
+    categories = ['Both\nmethods', 'FF\nonly', 'FoF\nonly', 'Neither']
     values     = [comp['both'].sum(), comp['ff_only'].sum(),
                   comp['fof_only'].sum(), comp['neither'].sum()]
     colors     = [GREEN, BLUE, RED, GREY]
@@ -323,7 +384,7 @@ def plot_comparison(ff, fof, comp, center_coords, center_ids,
     max_c   = max(ff_cpc.max() if len(ff_cpc) else 1,
                   fof_cpc.max() if len(fof_cpc) else 1)
     bins = np.arange(1, max_c + 2) - 0.4
-    ax.hist(ff_cpc,  bins=bins,        alpha=0.7, color=BLUE, label=f'FloodFill (n={len(ff_cpc)})',
+    ax.hist(ff_cpc,  bins=bins,        alpha=0.7, color=BLUE, label=f'FF  (n={len(ff_cpc)})',
             edgecolor='white', linewidth=0.5)
     ax.hist(fof_cpc, bins=bins + 0.4,  alpha=0.7, color=RED,  label=f'FoF (n={len(fof_cpc)})',
             edgecolor='white', linewidth=0.5)
@@ -341,12 +402,12 @@ def plot_comparison(ff, fof, comp, center_coords, center_ids,
     # Normalise to fraction of total so they're on the same y-scale
     ax2 = ax.twinx()
     ax.hist(np.log10(ff_vox + 1),  bins=25, alpha=0.65, color=BLUE,
-            label='FloodFill voxels (log₁₀)', edgecolor='white', linewidth=0.4)
+            label='FF voxels (log₁₀)', edgecolor='white', linewidth=0.4)
     ax2.hist(fof_halo, bins=range(2, min(fof_halo.max()+2, 50)),
              alpha=0.65, color=RED, label='FoF halos/group',
              edgecolor='white', linewidth=0.4)
-    ax.set_xlabel("FloodFill: log₁₀(voxels)  /  FoF: halos per group", fontsize=8)
-    ax.set_ylabel("FloodFill count", fontsize=9, color=BLUE)
+    ax.set_xlabel("FF: log₁₀(voxels)  /  FoF: halos per group", fontsize=8)
+    ax.set_ylabel("FF count", fontsize=9, color=BLUE)
     ax2.set_ylabel("FoF count", fontsize=9, color=RED)
     ax.tick_params(axis='y', labelcolor=BLUE)
     ax2.tick_params(axis='y', labelcolor=RED)
@@ -355,25 +416,14 @@ def plot_comparison(ff, fof, comp, center_coords, center_ids,
     lines2, labels2 = ax2.get_legend_handles_labels()
     ax.legend(lines1 + lines2, labels1 + labels2, fontsize=7, loc='upper right')
 
-    # ── 4. 2D scatter of centres coloured by recovery status (bottom-left) ───
-    ax = fig.add_subplot(gs[1, 0])
-    color_map = {
-        'both'    : GREEN,
-        'ff_only' : BLUE,
-        'fof_only': RED,
-        'neither' : GREY,
-    }
-    for label, mask in comp.items():
-        if mask.sum() == 0:
-            continue
-        ax.scatter(center_coords[mask, 0], center_coords[mask, 1],
-                   c=color_map[label], s=12, alpha=0.75, linewidths=0,
-                   label=label.replace('_', ' ').title())
-    ax.set_xlabel("x [Mpc]", fontsize=9)
-    ax.set_ylabel("y [Mpc]", fontsize=9)
-    ax.set_title("Centre positions (x–y projection)", fontsize=10)
-    ax.legend(fontsize=7, markerscale=1.5)
-    ax.set_aspect('equal')
+    # ── 4. 3D FoF link network between centres (bottom-left) ────────────────
+
+    ax = fig.add_subplot(gs[1, 0], projection='3d')
+    ax.set_facecolor("#636669")
+    for pane in (ax.xaxis.pane, ax.yaxis.pane, ax.zaxis.pane):
+        pane.fill = False
+        pane.set_edgecolor('#2a313c')
+    plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED, GREY)
 
     # ── 5. Cumulative centre recovery vs rank (bottom-middle) ────────────────
     ax = fig.add_subplot(gs[1, 1])
@@ -434,7 +484,7 @@ def plot_comparison(ff, fof, comp, center_coords, center_ids,
     ax.set_title("Summary scorecard", fontsize=10, pad=12)
 
     fig.suptitle(
-        f"Flood Fill (cutoff {ff_cutoff}× mean)  vs  FoF (linking length {fof_ll:0.2f} Mpc/h)"
+        f"Flood Fill (cutoff {ff_cutoff}× mean)  vs  FoF (linking length {fof_ll:.2f} Mpc/h)"
         f"  |  {n_total} reference centres",
         fontsize=12, fontweight='bold', y=1.01
     )
@@ -442,6 +492,12 @@ def plot_comparison(ff, fof, comp, center_coords, center_ids,
     if plotfile:
         plt.savefig(plotfile, dpi=150, bbox_inches='tight')
         print(f"\nPlot saved to: {plotfile}")
+    fig2 = plt.figure(figsize=(18, 11))
+    plot_3d_connections(plt.subplot(111, projection='3d'), fof, center_coords, comp, args_box, GREEN, BLUE, RED, GREY)
+    if plotfile:
+        plotfile_3d = plotfile.replace('.png', '_3D.png')
+        plt.savefig(plotfile_3d, dpi=150, bbox_inches='tight')
+        print(f"3D plot saved to: {plotfile_3d}")
     plt.show()
 
 
@@ -466,8 +522,8 @@ def main():
                          "(default: 0.4; typical halo-finding uses 0.2, superclusters ~0.3-0.7)")
     ap.add_argument("--fof-centers-radius", type=float, default=15.0,
                     help="Max distance Mpc/h to match a centre to a FoF halo (default: 15.0)")
-    ap.add_argument("--fof-min-members",    type=int,   default=5,
-                    help="Min halos per FoF group (default: 5)")
+    ap.add_argument("--fof-min-members",    type=int,   default=2,
+                    help="Min halos per FoF group (default: 2)")
     ap.add_argument("--box-size",           type=float, default=1000.0,
                     help="Periodic box side length in Mpc (default: 1000)")
     ap.add_argument("--plotfile",           type=str,
@@ -506,7 +562,7 @@ def main():
 
     # ── Plot ──────────────────────────────────────────────────────────────────
     plot_comparison(ff, fof, comp, center_coords, center_ids,
-                    args.ff_cutoff, linking_length, args.plotfile)
+                    args.ff_cutoff, linking_length, args.box_size, args.plotfile)
 
 
 main()

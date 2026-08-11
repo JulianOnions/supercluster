@@ -7,6 +7,8 @@ out
 *.zip
 *.html
 *.npy
+*.gif
+*.jpg
 
 density/dr2.out
 density/den512_z4.fdat
