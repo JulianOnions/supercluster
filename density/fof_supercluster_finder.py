@@ -3,7 +3,7 @@
 Friends-of-Friends (FoF) supercluster finder for a Rockstar halo catalogue.
 
 Input:
-    mdpl2_rockstar_mvir1e14(1).csv
+    mdpl2_rockstar_mvir1e14.csv
 
 The catalogue is expected to contain:
     x, y, z   : halo positions in Mpc/h
@@ -76,6 +76,30 @@ def periodic_displacement(a: np.ndarray, b: np.ndarray, box_size: float):
     return d - box_size * np.rint(d / box_size)
 
 
+def periodic_bbox_size(values: np.ndarray, box_size: float) -> float:
+    """Smallest 1-D periodic interval containing all values."""
+    if len(values) <= 1:
+        return 0.0
+
+    x = np.sort(values % box_size)
+    gaps = np.diff(x)
+    wrap_gap = x[0] + box_size - x[-1]
+
+    # Remove the largest empty interval; the remainder is the minimum
+    # periodic interval containing all points.
+    largest_gap = max(gaps.max(initial=0.0), wrap_gap)
+    return box_size - largest_gap
+
+
+def periodic_bbox(positions: np.ndarray, box_size: float):
+    """Return the minimum periodic bounding-box lengths (dx, dy, dz)."""
+    return np.array([
+        periodic_bbox_size(positions[:, 0], box_size),
+        periodic_bbox_size(positions[:, 1], box_size),
+        periodic_bbox_size(positions[:, 2], box_size),
+    ])
+
+
 def group_properties(group_positions, group_masses, group_ids, box_size):
     """Calculate useful properties for one FoF supercluster."""
     # Circular/periodic mean is preferable to an ordinary mean near a box edge.
@@ -96,10 +120,16 @@ def group_properties(group_positions, group_masses, group_ids, box_size):
     # Most massive member.
     imax = np.argmax(group_masses)
 
+    bbox = periodic_bbox(group_positions, box_size)
+
     return {
         "n_members": len(group_positions),
         "total_mvir": total_mass,
         "max_mvir": group_masses[imax],
+        "bbox_x": bbox[0],
+        "bbox_y": bbox[1],
+        "bbox_z": bbox[2],
+        "bbox_max": bbox.max(),
         "most_massive_rockstarid": group_ids[imax],
         "x": center[0],
         "y": center[1],
@@ -108,7 +138,7 @@ def group_properties(group_positions, group_masses, group_ids, box_size):
     }
 
 
-def make_3d_plot(halos, groups, output, box_size):
+def make_3d_plot(halos, groups, output, box_size, mass_min, linking_length, min_members, max_bbox):
     """Plot detected superclusters and all selected halos."""
     fig = plt.figure(figsize=(10, 8))
     ax = fig.add_subplot(111, projection="3d")
@@ -116,7 +146,7 @@ def make_3d_plot(halos, groups, output, box_size):
     # Background: all halos used by the FoF calculation.
     ax.scatter(
         halos["x"], halos["y"], halos["z"],
-        s=3, alpha=0.15, label="candidate halos"
+        marker='.', s=0.1, alpha=0.15, label="candidate halos"
     )
 
     # Plot each accepted supercluster.
@@ -133,7 +163,7 @@ def make_3d_plot(halos, groups, output, box_size):
     ax.set_xlim(0, box_size)
     ax.set_ylim(0, box_size)
     ax.set_zlim(0, box_size)
-    ax.set_title("FoF superclusters")
+    ax.set_title(f"FoF superclusters (found {groups['supercluster_id'].nunique()} superclusters > {min_members} members, linking length = {linking_length:.2f} Mpc/h, max bbox = {max_bbox:.2f} Mpc/h)")
 
     # Avoid an unreadable legend for very large catalogues.
     if groups["supercluster_id"].nunique() <= 20:
@@ -169,8 +199,15 @@ def main():
     parser.add_argument(
         "--min-members",
         type=int,
-        default=19,
+        default=5,
         help="Minimum number of halos required for a supercluster."
+    )
+    parser.add_argument(
+        "--max-bbox",
+        type=float,
+        default=100.0,
+        help="Maximum allowed periodic bounding-box size in Mpc/h along EACH axis."
+             " Set to 0 to disable this constraint."
     )
     parser.add_argument(
         "--box-size",
@@ -180,7 +217,7 @@ def main():
     )
     parser.add_argument(
         "--output-prefix",
-        default="SSCsuperclusters",
+        default="superclusters",
         help="Prefix for output files."
     )
 
@@ -219,6 +256,10 @@ def main():
     )
     print(f"FoF linking length = {args.linking_length:.2f} Mpc/h")
     print(f"Minimum members = {args.min_members}")
+    if args.max_bbox > 0:
+        print(f"Maximum periodic bounding box = {args.max_bbox:.2f} Mpc/h per axis")
+    else:
+        print("Maximum bounding box constraint disabled")
     print(f"Periodic box = {args.box_size:.1f} Mpc/h")
 
     positions = halos[["x", "y", "z"]].to_numpy(float)
@@ -236,8 +277,35 @@ def main():
 
     accepted = counts[counts >= args.min_members].index.to_numpy()
 
+    richness_candidates = counts[counts >= args.min_members].index.to_numpy()
+
+    accepted = []
+    rejected_bbox = 0
+
+    for fof_group in richness_candidates:
+        mask = halos["fof_group"].to_numpy() == fof_group
+        positions_g = halos.loc[mask, ["x", "y", "z"]].to_numpy(float)
+        bbox = periodic_bbox(positions_g, args.box_size)
+
+        if args.max_bbox <= 0 or np.all(bbox <= args.max_bbox):
+            accepted.append(fof_group)
+        else:
+            rejected_bbox += 1
+
+    accepted = sorted(
+        accepted,
+        key=lambda g: counts.loc[g],
+        reverse=True,
+    )
+
     print(f"FoF groups found: {len(counts):,}")
-    print(f"Superclusters with >= {args.min_members} members: {len(accepted):,}")
+    print(
+        f"FoF groups with >= {args.min_members} members: "
+        f"{len(richness_candidates):,}"
+    )
+    if args.max_bbox > 0:
+        print(f"Rejected by bounding-box constraint: {rejected_bbox:,}")
+    print(f"Accepted superclusters: {len(accepted):,}")
 
     # Sort accepted groups by richness, largest first.
     accepted = sorted(
@@ -294,7 +362,7 @@ def main():
     plot_file = f"{args.output_prefix}_3d.png"
 
     summary.to_csv(summary_file, index=False, header=True)
-    member_table.to_csv(members_file, index=False)
+    member_table.to_csv(members_file, index=False, header=True)
 
     if len(member_table):
         make_3d_plot(
@@ -302,6 +370,10 @@ def main():
             member_table,
             plot_file,
             args.box_size,
+            args.mass_min,
+            args.linking_length,
+            args.min_members,
+            args.max_bbox
         )
 
     print()
@@ -318,6 +390,10 @@ def main():
                     "y",
                     "z",
                     "radius",
+                    "bbox_x",
+                    "bbox_y",
+                    "bbox_z",
+                    "bbox_max",
                 ]
             ].head(20).to_string(index=False)
         )
