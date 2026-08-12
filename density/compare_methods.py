@@ -306,6 +306,8 @@ def plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED
     """
     from scipy.spatial import ConvexHull
     from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+    from matplotlib.collections import PolyCollection
+
 
     ax.tick_params(colors='#aaaaaa', labelsize=5)
     ax.set_facecolor('#0d1117')
@@ -356,7 +358,7 @@ def plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED
         if np.any(pts.max(axis=0) - pts.min(axis=0) > half_box):
             continue
         ifig = plt.figure(figsize=(18, 11))
-        ax2 = ifig.add_subplot(111, projection='3d')
+        ax2 = ifig.add_subplot(111)
         # Draw FoF links within this supercluster
         sc_pairs = halo_pairs[
             np.isin(labels[halo_pairs[:, 0]], [gid]) &
@@ -366,16 +368,20 @@ def plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED
             p0, p1 = halo_pos[i], halo_pos[j]
             ax.plot([p0[0], p1[0]], [p0[1], p1[1]], [p0[2], p1[2]],
                     color=color, linewidth=1.2, alpha=0.9)
-            ax2.plot([p0[0], p1[0]], [p0[1], p1[1]], [p0[2], p1[2]], 
-                     color=color, linewidth=1.2, alpha=0.9)
+            ax2.plot([p0[0], p1[0]], [p0[1], p1[1]], 
+                     color='black', linewidth=1.2, alpha=0.9)
 
         # Scatter member halos
         ax.scatter(pts[:, 0], pts[:, 1], pts[:, 2],
                    c=[color], s=12, alpha=0.9, linewidths=0,
                    depthshade=False)
-        ax2.scatter(pts[:, 0], pts[:, 1], pts[:, 2],
-                    c=[color], s=12, alpha=0.9, linewidths=0,
-                    depthshade=False)
+        ax2.scatter(pts[:, 0], pts[:, 1], 
+                    c='black', s=12, alpha=0.9, linewidths=0)
+        for x, y, z in pts:
+            ax.text(x, y, z, f"{gid}", fontsize=4,
+                    color=color, ha='center', va='center')
+            ax2.text(x, y, f"{gid}", fontsize=4,
+                     color='black', ha='right', va='center')
         # Convex hull as translucent filled faces (needs ≥4 points)
         if len(pts) >= 4:
             try:
@@ -384,7 +390,7 @@ def plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED
                 poly_kw = dict(alpha=0.12, facecolor=color[:3],
                                edgecolor=(*color[:3], 0.4), linewidth=0.3)
                 ax.add_collection3d(Poly3DCollection(verts, **poly_kw))
-                ax2.add_collection3d(Poly3DCollection(verts, **poly_kw))
+                ax2.add_collection3d(PolyCollection(verts, **poly_kw))
             except Exception:
                 pass  # degenerate hull — skip silently
 
@@ -393,9 +399,11 @@ def plot_3d_connections(ax, fof, center_coords, comp, args_box, GREEN, BLUE, RED
         n_h = len(member_idx)
         ax.text(cx, cy, cz, f" SC{n_h}", fontsize=5,
                 color=color, ha='left', va='bottom')
-        ax2.text(cx, cy, cz, f" SC{n_h}", fontsize=5,
+        ax2.text(cx, cy, f" SC{n_h}", fontsize=5,
                  color=color, ha='left', va='bottom')
+        ax2.set_title(f"Supercluster {gid}  : {n_h} halos", fontsize=10, color='#333a47')
         ifig.savefig(f"supercluster_{gid}.png", dpi=150, bbox_inches='tight')
+        print(f"  Supercluster {gid}  : {n_h} halos, saved to supercluster_{gid}.png")
         plt.close(ifig)
         from matplotlib.patches import Patch
         legend_patches.append(Patch(facecolor=color, label=f'{n_h} halos'))
