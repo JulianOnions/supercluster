@@ -1,6 +1,7 @@
 #! /bin/bash
 
 python fof_supercluster_finder.py \
+    --centers ../MUSIC_PLANCK_centers.txt \
     --linking-length 7 \
     --box-size 1000.0 \
     --mass-min 2.75e13 \

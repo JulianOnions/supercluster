@@ -138,7 +138,52 @@ def group_properties(group_positions, group_masses, group_ids, box_size):
     }
 
 
-def make_3d_plot(halos, groups, output, box_size, mass_min, linking_length, min_members, max_bbox):
+def load_centers(path: str):
+    """Parse a MUSIC_PLANCK centres file and return a DataFrame (id, x, y, z)."""
+    rows = []
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split()
+            rows.append((int(parts[0]), float(parts[1]),
+                         float(parts[2]), float(parts[3])))
+    return pd.DataFrame(rows, columns=['center_id', 'x', 'y', 'z'])
+
+
+def match_centers(centers_df: pd.DataFrame, halos: pd.DataFrame,
+                  labels: np.ndarray, group_id_map: dict,
+                  box_size: float, radius: float):
+    """
+    For each MUSIC_PLANCK centre find the nearest halo (periodic).
+    If that halo belongs to an accepted supercluster and is within
+    `radius` Mpc/h, assign the centre to that supercluster.
+
+    Returns the input DataFrame with extra columns:
+        nearest_dist, supercluster_id  (-1 = unmatched)
+    """
+    halo_pos = halos[['x', 'y', 'z']].to_numpy(float)
+    cen_pos  = centers_df[['x', 'y', 'z']].to_numpy(float)
+
+    tree = cKDTree(halo_pos, boxsize=box_size)
+    dists, idxs = tree.query(cen_pos, k=1, workers=-1)
+
+    sc_ids = []
+    for dist, hi in zip(dists, idxs):
+        g = int(labels[hi])
+        if dist <= radius and g in group_id_map:
+            sc_ids.append(group_id_map[g])
+        else:
+            sc_ids.append(-1)
+
+    out = centers_df.copy()
+    out['nearest_dist']    = dists
+    out['supercluster_id'] = sc_ids
+    return out
+
+
+def make_3d_plot(halos, groups, output, box_size, mass_min, linking_length, min_members, max_bbox, centers_df=None):
     """Plot detected superclusters and all selected halos."""
     fig = plt.figure(figsize=(10, 8))
     ax = fig.add_subplot(111, projection="3d")
@@ -164,6 +209,26 @@ def make_3d_plot(halos, groups, output, box_size, mass_min, linking_length, min_
     ax.set_ylim(0, box_size)
     ax.set_zlim(0, box_size)
     ax.set_title(f"FoF superclusters (found {groups['supercluster_id'].nunique()} superclusters > {min_members} members, linking length = {linking_length:.2f} Mpc/h, max bbox = {max_bbox:.2f} Mpc/h)")
+
+    # Overlay MUSIC_PLANCK centres if provided
+    if centers_df is not None and len(centers_df):
+        matched   = centers_df[centers_df['supercluster_id'] >= 0]
+        unmatched = centers_df[centers_df['supercluster_id'] < 0]
+
+        if len(unmatched):
+            ax.scatter(unmatched['x'], unmatched['y'], unmatched['z'],
+                       marker='x', s=18, c='grey', alpha=0.5,
+                       linewidths=0.8, label='centres (unmatched)')
+
+        if len(matched):
+            ax.scatter(matched['x'], matched['y'], matched['z'],
+                       marker='*', s=60, c='yellow', alpha=0.95,
+                       edgecolors='black', linewidths=0.3,
+                       zorder=10, label='centres (matched)')
+            for _, row in matched.iterrows():
+                ax.text(row['x'], row['y'], row['z'],
+                        f" {int(row['center_id'])}", fontsize=5,
+                        color='yellow', alpha=0.85)
 
     # Avoid an unreadable legend for very large catalogues.
     if groups["supercluster_id"].nunique() <= 20:
@@ -214,6 +279,20 @@ def main():
         type=float,
         default=1000.0,
         help="Periodic box size in Mpc/h."
+    )
+    parser.add_argument(
+        "--centers",
+        default=None,
+        help="MUSIC_PLANCK centres file (columns: n x y z in Mpc). "
+             "If supplied, centres are matched to superclusters and "
+             "shown in the 3-D plot."
+    )
+    parser.add_argument(
+        "--centers-radius",
+        type=float,
+        default=15.0,
+        help="Maximum distance (Mpc/h) from a centre to the nearest halo "
+             "for it to be considered inside a supercluster (default: 15.0)."
     )
     parser.add_argument(
         "--output-prefix",
@@ -364,6 +443,40 @@ def main():
     summary.to_csv(summary_file, index=False, header=True)
     member_table.to_csv(members_file, index=False, header=True)
 
+    # ── MUSIC_PLANCK centres ──────────────────────────────────────────────────
+    centers_df = None
+    if args.centers:
+        centers_raw = load_centers(args.centers)
+        print(f"\nLoaded {len(centers_raw)} MUSIC_PLANCK centres from {args.centers}")
+        centers_df = match_centers(
+            centers_raw, halos, labels, group_id_map,
+            args.box_size, args.centers_radius
+        )
+        n_matched = int((centers_df['supercluster_id'] >= 0).sum())
+        print(f"Centres matched to a supercluster : {n_matched} / {len(centers_df)}")
+
+        # Per-supercluster centre count
+        sc_cen = (centers_df[centers_df['supercluster_id'] >= 0]
+                  .groupby('supercluster_id')['center_id']
+                  .apply(list).rename('center_ids'))
+        summary = summary.join(sc_cen, on='supercluster_id', how='left')
+        summary['n_centers'] = summary['center_ids'].apply(
+            lambda v: len(v) if isinstance(v, list) else 0)
+
+        centers_file = f"{args.output_prefix}_centers.csv"
+        centers_df.to_csv(centers_file, index=False)
+        print(f"Centre match table saved to: {centers_file}")
+
+        # Re-save summary with centre columns
+        summary.to_csv(summary_file, index=False, header=True)
+
+        print("\nSuperclusters with matched centres:")
+        with_cen = summary[summary['n_centers'] > 0][
+            ['supercluster_id', 'n_members', 'n_centers', 'center_ids',
+             'x', 'y', 'z', 'radius']
+        ].sort_values('n_centers', ascending=False)
+        print(with_cen.to_string(index=False))
+
     if len(member_table):
         make_3d_plot(
             halos,
@@ -373,7 +486,8 @@ def main():
             args.mass_min,
             args.linking_length,
             args.min_members,
-            args.max_bbox
+            args.max_bbox,
+            centers_df=centers_df,
         )
 
     print()
