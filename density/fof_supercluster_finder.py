@@ -391,8 +391,8 @@ def main():
         accepted,
         key=lambda g: counts.loc[g],
         reverse=True,
-    )
 
+    )
     # Assign human-friendly supercluster IDs.
     group_id_map = {g: i + 1 for i, g in enumerate(accepted)}
 
@@ -427,6 +427,7 @@ def main():
                 "supercluster_id": scid,
                 "rockstarid": row["rockstarid"],
                 "mvir": row["mvir"],
+                "rvir": row["rvir"],
                 "x": row["x"],
                 "y": row["y"],
                 "z": row["z"],
