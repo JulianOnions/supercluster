@@ -1,4 +1,13 @@
-out
+# large inputs and generated outputs live outside git
+/data/
+/results/
+!/data/centres/
+
+# compiled Fortran tools
+scripts/grid/denmerge
+scripts/grid/denread
+
+__pycache__/
 .vscode/
 *.csv
 *.png
@@ -10,8 +19,5 @@ out
 *.gif
 *.jpg
 
-density/dr2.out
-density/den512_z4.fdat
-density/denmerge
-density/denread
-megan/
+# collaborator material kept out of git, as before
+contrib/megan/

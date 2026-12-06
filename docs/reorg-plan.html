@@ -84,7 +84,7 @@ footer{color:var(--mute);font-size:14px}
   <div>
    <h1>Supercluster repo: reorganisation plan</h1>
    <p class="lede">Separate code, data and results. Move the functions copied between scripts into one shared library. Then make flood fill fast enough to run on the high-resolution grids, so it can be compared fairly with friends-of-friends.</p>
-   <p class="meta">Plan for <code>ThreeHundred/supercluster</code>, 6 December 2026. All three decisions have been made and duplicate data removed. No folders have been moved yet.</p>
+   <p class="meta">Plan for <code>ThreeHundred/supercluster</code>, 6 December 2026. All three decisions have been made and duplicate data removed. Steps 1 to 4 are done: files are in the new layout, and every pipeline reproduces its earlier outputs.</p>
   </div>
   <div class="figs">
    <div class="hot"><b>77 GiB</b><span>of grids and catalogues inside <code>density/</code>, next to the code (down from 143)</span></div>
@@ -164,10 +164,10 @@ footer{color:var(--mute);font-size:14px}
  <div class="wrap">
   <h2>Migration steps: the mechanical moves come first, and each is checked against current outputs</h2>
   <ol class="steps">
-   <li><div><h3>Snapshot</h3><p>Commit or stash the loose changes and tag the commit <code>pre-reorg</code>, so there's a known point to go back to.</p></div><span class="risk">Low risk</span></li>
-   <li><div><h3>Move files</h3><p>Use <code>git mv</code> for code, and plain <code>mv</code> for data and results. Stop tracking <code>orig/</code> and move it, <code>out/</code> and <code>out2/</code> into <code>results/legacy/</code>.</p></div><span class="risk">Low risk</span></li>
-   <li><div><h3>Fix paths</h3><p>Point the run scripts and the Makefile at <code>data/</code> and <code>results/</code>, and give each script an <code>--outdir</code> option.</p></div><span class="risk">Low risk</span></li>
-   <li><div><h3>Check nothing changed</h3><p>Rerun <code>runsuperfof</code>, <code>runsmallbox</code> and <code>runcompare</code>. The CSVs should match today's outputs exactly.</p></div><span class="risk">Checkpoint</span></li>
+   <li><div><h3>Snapshot</h3><p>Commit or stash the loose changes and tag the commit <code>pre-reorg</code>, so there's a known point to go back to.</p></div><span class="risk">Done</span></li>
+   <li><div><h3>Move files</h3><p>Use <code>git mv</code> for code, and plain <code>mv</code> for data and results. Stop tracking <code>orig/</code> and move it, <code>out/</code> and <code>out2/</code> into <code>results/legacy/</code>.</p></div><span class="risk">Done</span></li>
+   <li><div><h3>Fix paths</h3><p>Point the run scripts and the Makefile at <code>data/</code> and <code>results/</code>, and give each script an <code>--outdir</code> option.</p></div><span class="risk">Done</span></li>
+   <li><div><h3>Check nothing changed</h3><p>Reran <code>runsuperfof</code>, <code>runsmallbox</code>, <code>runcompare</code>, <code>runcicdensity</code> and the Makefile's 128³ chain. All outputs match the pre-move baseline exactly, apart from file paths echoed in logs.</p></div><span class="risk">Done</span></li>
    <li><div><h3>Extract <code>sclib/</code></h3><p>Put the shared functions there and switch the scripts to import them, then repeat the step 4 checks. Most of the benefit comes from this step.</p></div><span class="risk hi">Needs care</span></li>
    <li><div><h3>Tidy up</h3><p>Delete the superseded scripts and write the README.</p></div><span class="risk">Low risk</span></li>
   </ol>
