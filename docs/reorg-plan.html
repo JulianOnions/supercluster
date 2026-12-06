@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supercluster Repo Reorganisation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@800&family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* VOICE work: a planning document for collaborators, calm and scannable
+   IDEA a removals inventory: every box in the old house tagged with the room it goes to
+   PICTURE a full-width move map, from today's piles on the left to new folders on the right
+   COLOUR white / near-black, vermilion for moves that need care; night on #120d0b
+   TYPE Sofia Sans Condensed 800 for headings + Instrument Sans text
+   LAYOUT title and conclusion across the top, move map full width beneath; phone: title, map as list */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#141110,#f3ece8);--mute:light-dark(#5d5653,#b3a8a2);--rule:light-dark(#e4dfdc,#342b27);--soft:light-dark(#f6f3f1,#1d1613);--acc:light-dark(#e8401a,#ff6a45);--q:light-dark(#9a928e,#7d716b)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;letter-spacing:-.02em;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5vw,52px);max-width:18ch}
+h2{font-size:clamp(26px,3vw,34px);margin-bottom:14px}
+h3{font-size:17px;margin:0 0 4px}
+p{margin:0 0 12px;max-width:68ch}
+.lede{font-size:19px;max-width:62ch;margin-top:16px}
+.meta{color:var(--mute);font-size:14px;margin-top:10px}
+.top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:32px;align-items:end}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:18px}
+.figs b{display:block;font-family:"Sofia Sans Condensed",sans-serif;font-size:clamp(34px,4vw,46px);line-height:1;white-space:nowrap}
+.figs span{color:var(--mute);font-size:14px}
+.figs .hot b{color:var(--acc)}
+.fig{position:relative;height:500px;margin-top:28px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:14px "Instrument Sans",sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+svg .sub{fill:var(--mute);font-size:13px}
+svg .hd{font-weight:600;fill:var(--mute)}
+.maplist{display:none;margin-top:20px;padding:0;list-style:none}
+.maplist li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px 0;border-top:1px solid var(--rule)}
+.maplist small{display:block;color:var(--mute)}
+.pill{align-self:start;font-size:13px;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--soft);white-space:nowrap}
+.pill.acc{background:var(--acc);color:#fff}
+.nav{display:flex;flex-wrap:wrap;gap:6px 22px;border-block:1px solid var(--rule);padding:12px max(5vw,16px);background:var(--bg)}
+.nav a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px;padding:6px 0}
+.nav a:hover,.nav a:focus-visible{color:var(--acc)}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:2}}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
+.alt{background:var(--soft)}
+.bars{margin-top:8px}
+.bar{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 5.5em;gap:12px;align-items:center;padding:6px 0;font-size:15px}
+.bar i{display:block;height:18px;background:var(--ink);border-radius:2px}
+.bar.acc i{background:var(--acc)}
+.bar em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar code{font-size:13px}
+ul.plain{padding-left:1.1em;margin:0 0 12px}
+ul.plain li{margin-bottom:8px;max-width:68ch}
+code{font:13.5px "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--soft);border:1px solid var(--rule);border-radius:6px;padding:16px;margin:0;font:13.5px/1.55 "JetBrains Mono",ui-monospace,monospace}
+.alt pre{background:var(--bg)}
+pre .c{color:var(--mute)}
+ol.steps{list-style:none;padding:0;margin:0;counter-reset:s}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:2.4em minmax(0,1fr) auto;gap:12px;padding:14px 0;border-top:1px solid var(--rule)}
+ol.steps li::before{content:counter(s);font-family:"Sofia Sans Condensed",sans-serif;font-size:30px;line-height:1;color:var(--acc)}
+ol.steps p{margin:0}
+.risk{font-size:13px;font-weight:600;white-space:nowrap;color:var(--mute)}
+.risk.hi{color:var(--acc)}
+.sci{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:22px 36px}
+.sci div{border-top:2px solid var(--ink);padding-top:10px}
+.sci div.lead{border-color:var(--acc)}
+.q{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin-bottom:18px}
+.q p{margin:0}
+footer{color:var(--mute);font-size:14px}
+@media(max-width:820px){.top,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){.fig{display:none}.maplist{display:block}.bar{grid-template-columns:minmax(0,1fr) 5em}.bar i{grid-column:1/-1;grid-row:2}ol.steps li{grid-template-columns:2em minmax(0,1fr)}.risk{grid-column:2}}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap top">
+  <div>
+   <h1>Supercluster repo: reorganisation plan</h1>
+   <p class="lede">Separate code, data and results. Move the functions copied between scripts into one shared library. Then make flood fill fast enough to run on the high-resolution grids, so it can be compared fairly with friends-of-friends.</p>
+   <p class="meta">Plan for <code>ThreeHundred/supercluster</code>, 6 December 2026. All three decisions have been made and duplicate data removed. No folders have been moved yet.</p>
+  </div>
+  <div class="figs">
+   <div class="hot"><b>77 GiB</b><span>of grids and catalogues inside <code>density/</code>, next to the code (down from 143)</span></div>
+   <div><b>~8</b><span>scripts with their own copy of <code>flood_fill_3d</code></span></div>
+   <div><b>9</b><span>superseded scripts still beside current ones</span></div>
+   <div><b>989</b><span>old output files in <code>orig/</code>, <code>out/</code>, <code>out2/</code></span></div>
+  </div>
+ </div>
+ <div class="wrap">
+  <div class="fig" id="mapfig" role="img" aria-label="Move map: where each group of current files goes in the new layout"><svg id="map"></svg></div>
+  <ul class="maplist" id="maplist"></ul>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#problems">Problems</a><a href="#storage">Storage</a><a href="#layout">New layout</a><a href="#steps">Migration steps</a><a href="#science">Science next steps</a><a href="#decisions">Decisions</a>
+</nav>
+
+<section class="band" id="problems">
+ <div class="wrap two">
+  <div>
+   <h2>Why change: code, data and results are all mixed together</h2>
+   <p>The project finds superclusters in two ways: friends-of-friends (FoF) on Rockstar halo catalogues, and flood fill on 3D density grids. The <code>MUSIC_PLANCK_centers.txt</code> cluster centres are the reference for both. Over time the two methods have ended up mixed together in <code>density/</code>.</p>
+  </div>
+  <ul class="plain">
+   <li><b>Code is mixed with data.</b> <code>density/</code> holds about 30 scripts beside 77 GiB of grids and 191 images.</li>
+   <li><b>Old versions stay alongside new ones:</b> <code>floodfill.py</code> and <code>flood_fill2–6.py</code>, three <code>compare_methods*</code> scripts, <code>clusters_per_zone</code> and <code>clusters_per_zone2</code>, and <code>jposuper.py</code> at the top level. Four old top-level finders have already been removed.</li>
+   <li><b>Functions are copied between scripts.</b> <code>flood_fill_3d</code>, <code>find_top_n_peaks</code>, <code>load_centers</code> and <code>fof_periodic</code> each exist in several places. A fix made in one copy doesn't reach the others.</li>
+   <li><b>Old outputs are committed to git.</b> <code>orig/</code> is 170 tracked files.</li>
+   <li><b>Paths are fixed and relative,</b> like <code>../MUSIC_PLANCK_centers.txt</code>, so each script only works from one directory.</li>
+  </ul>
+ </div>
+</section>
+
+<section class="band alt" id="storage">
+ <div class="wrap two">
+  <div>
+   <h2>Storage: duplicate grids removed, from 143 GiB down to 77 GiB</h2>
+   <p>The old <code>dmdens2048.npy</code> was a 64 GiB float64 copy of float32 data. A full comparison showed it was identical, value for value, to <code>dmdens_cic_130.dat.npy</code>. So the float64 file was deleted and the float32 one renamed to <code>dmdens2048.npy</code>. <code>makereduceddensity.py</code> now writes float32 too.</p>
+   <p>The 2.5 GiB <code>merged_dmdens_cic_130.dat.csv</code> was deleted; <code>denmerge.py</code> can regenerate it. The raw <code>dmdens_cic_130.dat</code> stays as the source.</p>
+  </div>
+  <div class="bars" id="bars"></div>
+ </div>
+</section>
+
+<section class="band" id="layout">
+ <div class="wrap two">
+  <div>
+   <h2>New layout: one place for each kind of file</h2>
+   <p>Code lives in <code>sclib/</code> and <code>scripts/</code>, and each run is a script in <code>runs/</code>. Large inputs go in <code>data/</code> and every output goes in <code>results/&lt;run-name&gt;/</code>. Git ignores both of those folders.</p>
+   <p>Superseded scripts are deleted outright: git history keeps them, so an <code>archive/</code> folder isn't needed. Moving the large files is instant because they stay on the same disk.</p>
+  </div>
+<pre>supercluster/
+├── README.md          <span class="c">how to run each pipeline</span>
+├── requirements.txt
+├── sclib/             <span class="c">shared code, one copy of each function</span>
+│   ├── io.py          <span class="c">load_centers, load_halos, load_grid</span>
+│   ├── periodic.py    <span class="c">displacement, periodic bbox</span>
+│   ├── fof.py         <span class="c">fof_periodic, group_properties, match_centers</span>
+│   ├── floodfill.py   <span class="c">flood_fill_3d, find_top_n_peaks</span>
+│   └── grid.py        <span class="c">cic_assign, rescale, normalise</span>
+├── scripts/
+│   ├── fof/           <span class="c">finder, plot_supercluster_xy, ssc_histogram</span>
+│   ├── grid/          <span class="c">cic_density, makereduceddensity, rescalegrid,</span>
+│   │                  <span class="c">densitystats, density_plot, denread, denmerge</span>
+│   ├── floodfill/     <span class="c">flood_fill6, cluster_centres, clusters_per_zone2</span>
+│   └── compare/       <span class="c">compare_methods.py</span>
+├── runs/              <span class="c">run*.sh and the Makefile</span>
+├── data/      <span class="c">(ignored) catalogues, centre lists, grids</span>
+├── results/   <span class="c">(ignored) results/&lt;run&gt;/, results/legacy/</span>
+├── docs/              <span class="c">marp.md, Superclusters_features.pdf</span>
+└── contrib/           <span class="c">megan/, Frazer/</span></pre>
+ </div>
+</section>
+
+<section class="band alt" id="steps">
+ <div class="wrap">
+  <h2>Migration steps: the mechanical moves come first, and each is checked against current outputs</h2>
+  <ol class="steps">
+   <li><div><h3>Snapshot</h3><p>Commit or stash the loose changes and tag the commit <code>pre-reorg</code>, so there's a known point to go back to.</p></div><span class="risk">Low risk</span></li>
+   <li><div><h3>Move files</h3><p>Use <code>git mv</code> for code, and plain <code>mv</code> for data and results. Stop tracking <code>orig/</code> and move it, <code>out/</code> and <code>out2/</code> into <code>results/legacy/</code>.</p></div><span class="risk">Low risk</span></li>
+   <li><div><h3>Fix paths</h3><p>Point the run scripts and the Makefile at <code>data/</code> and <code>results/</code>, and give each script an <code>--outdir</code> option.</p></div><span class="risk">Low risk</span></li>
+   <li><div><h3>Check nothing changed</h3><p>Rerun <code>runsuperfof</code>, <code>runsmallbox</code> and <code>runcompare</code>. The CSVs should match today's outputs exactly.</p></div><span class="risk">Checkpoint</span></li>
+   <li><div><h3>Extract <code>sclib/</code></h3><p>Put the shared functions there and switch the scripts to import them, then repeat the step 4 checks. Most of the benefit comes from this step.</p></div><span class="risk hi">Needs care</span></li>
+   <li><div><h3>Tidy up</h3><p>Delete the superseded scripts and write the README.</p></div><span class="risk">Low risk</span></li>
+  </ol>
+ </div>
+</section>
+
+<section class="band" id="science">
+ <div class="wrap">
+  <h2>Science next steps: compare the two methods on the same input, at higher resolution</h2>
+  <div class="sci">
+   <div class="lead"><h3>Make flood fill much faster</h3><p>Threshold the grid and run <code>scipy.ndimage.label</code>, with an extra pass to join regions across the periodic boundary. This should be orders of magnitude faster than the current Python loop, and would make the 512³ and 1024³ grids practical instead of only 128³.</p></div>
+   <div><h3>Remove the dependence on peak order</h3><p>At the moment, whichever peak is filled first claims the cells, so the order changes the result. A watershed from the peaks would split regions consistently.</p></div>
+   <div class="lead"><h3>Compare like with like</h3><p>FoF runs on the 1e13/1e14 halo catalogue while flood fill runs on the dark-matter grid. Running flood fill on <code>cic_density.py</code> grids built from the same halo catalogue and mass cut would mean any differences come from the method, not the input.</p></div>
+   <div><h3>Measure the comparison properly</h3><p>Give both methods the same output format, then compute how many members each structure shares (completeness and purity), rather than only checking which centres each one contains.</p></div>
+   <div><h3>Run a proper parameter study</h3><p>Sweep the linking length (as a fraction of the mean halo spacing) against the flood-fill cutoff, and record each run's settings with its outputs. <code>marp.md</code> already lists the cutoff, the number of peaks and diagonal neighbours as open questions.</p></div>
+   <div><h3>Check the smallbox centres</h3><p>The smallbox superclusters matched 7–11 MUSIC centres each, but those centres look like they belong to the 1 Gpc/h MDPL2 box. If so, the smallbox matches don't mean anything.</p></div>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="decisions">
+ <div class="wrap two">
+  <h2>Decisions: all three made on 6 December</h2>
+  <div>
+   <div class="q" style="border-color:var(--q)"><h3>Decided: keep <code>compare_methods.py</code></h3><p><code>compare_methods_fof_connections.py</code> and <code>…_connections2.py</code> will be deleted, and <code>runcompare2.sh</code>, which used the first of them, goes with them.</p></div>
+   <div class="q" style="border-color:var(--q)"><h3>Done: duplicate data removed</h3><p>66 GiB freed. The 2048³ grid is kept once, as float32, and the merged CSV is gone. See Storage above.</p></div>
+   <div class="q" style="border-color:var(--q)"><h3>Done: top-level finders retired</h3><p><code>supercluster_finder.py</code>, <code>meganversion.py</code>, <code>fof_superclusters.py</code> and <code>fof_superclusters2.py</code> have been removed from git. History still has them.</p></div>
+  </div>
+ </div>
+</section>
+
+<footer class="band"><div class="wrap">File counts and sizes come from the working tree on 6 December 2026. Sizes are in GiB.</div></footer>
+
+<script>
+{
+const src=[
+ {k:"cur",t:"Current scripts",s:"~20 in density/",to:"scripts"},
+ {k:"dup",t:"Copied functions",s:"in ~8 scripts",to:"sclib"},
+ {k:"old",t:"Superseded scripts",s:"9 old versions + runcompare2",to:"del",acc:1},
+ {k:"run",t:"run*.sh, Makefile",s:"10 files",to:"runs"},
+ {k:"grid",t:"Grids and catalogues",s:"77 GiB",to:"data",acc:1},
+ {k:"img",t:"Plots and animations",s:"191 in density/",to:"results"},
+ {k:"leg",t:"orig/, out/, out2/",s:"989 files, 104 MB",to:"results"},
+ {k:"doc",t:"marp.md, PDFs",s:"slides, notes",to:"docs"},
+ {k:"ctb",t:"megan/, Frazer/",s:"collaborator work",to:"contrib"}
+];
+const dst=[
+ {k:"sclib",t:"sclib/",s:"shared library"},
+ {k:"scripts",t:"scripts/",s:"fof, grid, floodfill, compare"},
+ {k:"runs",t:"runs/",s:"one script per experiment"},
+ {k:"data",t:"data/",s:"ignored by git"},
+ {k:"results",t:"results/",s:"ignored, per run + legacy"},
+ {k:"docs",t:"docs/",s:"write-ups"},
+ {k:"contrib",t:"contrib/",s:"kept as is"},
+ {k:"del",t:"Deleted",s:"still in git history"}
+];
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const name=k=>dst.find(d=>d.k===k).t;
+document.getElementById("maplist").innerHTML=src.map(r=>`<li><span>${esc(r.t)}<small>${esc(r.s)}</small></span><span class="pill${r.acc?" acc":""}">${esc(name(r.to))}</span></li>`).join("");
+
+const s=document.getElementById("map");
+const draw=()=>{
+ const W=s.clientWidth,H=s.clientHeight;if(!W)return;
+ const top=40,bot=14,lw=Math.min(230,W*.3),rw=Math.min(240,W*.28);
+ const ly=i=>top+(H-top-bot)*(i+.5)/src.length;
+ const ry=i=>top+(H-top-bot)*(i+.5)/dst.length;
+ const x1=lw,x2=W-rw;
+ let o=`<text class="hd" x="0" y="18">Today</text><text class="hd" x="${x2+14}" y="18">New home</text>`;
+ src.forEach((r,i)=>{
+  const j=dst.findIndex(d=>d.k===r.to),a=ly(i),b=ry(j),m=(x1+x2)/2;
+  const col=r.acc?"var(--acc)":"var(--q)";
+  o+=`<path d="M${x1+6},${a} C${m},${a} ${m},${b} ${x2-6},${b}" fill="none" stroke="${col}" stroke-width="${r.acc?4:2.5}" stroke-linecap="round" opacity="${r.acc?1:.75}"/>`;
+  o+=`<circle cx="${x1+6}" cy="${a}" r="4" fill="${col}"/>`;
+  o+=`<text x="0" y="${a-3}">${esc(r.t)}</text><text class="sub" x="0" y="${a+15}">${esc(r.s)}</text>`;
+ });
+ dst.forEach((d,j)=>{
+  const b=ry(j),hot=src.some(r=>r.to===d.k&&r.acc);
+  o+=`<rect x="${x2}" y="${b-17}" width="6" height="34" rx="2" fill="${hot?"var(--acc)":"var(--ink)"}"/>`;
+  o+=`<text x="${x2+14}" y="${b-2}" style="font-weight:600">${esc(d.t)}</text><text class="sub" x="${x2+14}" y="${b+15}">${esc(d.s)}</text>`;
+ });
+ s.innerHTML=o;
+};
+const ro=new ResizeObserver(draw);ro.observe(s);
+
+const files=[
+ ["dmdens_cic_130.dat","raw 2048³ grid (source)",32.0],
+ ["dmdens2048.npy","2048³ grid, now float32",32.0,1],
+ ["dmdens1024.npy","1024³ grid, float64",8.0],
+ ["Four ~1 GiB files","dmdens512, den512_z4 ×2, merged .dat",4.0],
+ ["Everything else","small grids, images",0.5]
+];
+const mx=Math.max(...files.map(f=>f[2]));
+document.getElementById("bars").innerHTML=files.map(f=>`<div class="bar${f[3]?" acc":""}"><span><code>${esc(f[0])}</code><br><small style="color:var(--mute)">${esc(f[1])}</small></span><i style="width:${Math.max(1,f[2]/mx*100)}%"></i><em>${f[2].toFixed(1)} GiB</em></div>`).join("");
+}
+</script>
+</body>
+</html>
