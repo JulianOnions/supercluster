@@ -21,7 +21,7 @@ def get_averaged_grid(filename, ishrink=16):
                 print(f"Warning: Expected header size {sizeg} bytes got {sizegx} bytes.")
             grid = gridx  # Assuming cubic grid
             ng = grid// ishrink
-            rhos = np.zeros((ng, ng, ng), dtype=np.float64) #[cite: 2]
+            rhos = np.zeros((ng, ng, ng), dtype=np.float32) #[cite: 2]
 
             print(f"Reading: {filename}")
             print(f"Average {gridx}x{gridy}x{gridz} {grid}^3 into {ng}^3 blocks...")
