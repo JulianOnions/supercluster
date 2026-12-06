@@ -57,7 +57,12 @@ def main():
     parser.add_argument(
         "--output",
         default=None,
-        help="Output PNG filename. Default: supercluster_<ID>_xy.png"
+        help="Output PNG filename. Default: <prefix>_<ID>_xy.png"
+    )
+    parser.add_argument(
+        "--prefix",
+        default="supercluster",
+        help="Filename prefix used when --output is not given. Default: supercluster"
     )
     parser.add_argument(
         "--show-all-centers",
@@ -244,7 +249,7 @@ def main():
     output = (
         Path(args.output)
         if args.output
-        else Path(f"supercluster_{scid}_xy.png")
+        else Path(f"{args.prefix}_{scid}_xy.png")
     )
 
     fig.savefig(output, dpi=250, bbox_inches="tight")
