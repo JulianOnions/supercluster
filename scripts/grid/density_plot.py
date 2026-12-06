@@ -8,7 +8,6 @@ import argparse
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 from scipy.spatial import cKDTree
-from sympy import Idx
 
 BOXSIZE = 1000.0  # Size of the simulation box in Mpc/h
 DBOXSIZE = 2048.0  # Size of the original density grid
