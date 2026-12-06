@@ -1,107 +1,28 @@
 import argparse
 
 import numpy as np
-from collections import deque
 import matplotlib.pyplot as plt
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for sclib
+from sclib.io import read_centres
+from sclib.grid import infer_box_size, centers_to_voxels
+from sclib.floodfill import flood_fill_3d, find_top_n_peaks
     
-def flood_fill_3d(field, seed_coord, cutoff, existing_mask=None):
-    """
-    Performs a 3D flood fill starting from seed_coord.
-    Returns a boolean mask of the connected region.
-    Skips voxels already claimed by existing_mask to avoid overlap between peaks.
-    """
-    rows, cols, depths = field.shape
-    mask = np.zeros_like(field, dtype=bool)
-    
-    if field[seed_coord] < cutoff:
-        return mask
-    
-    # Skip seed if already claimed by a prior cluster
-    if existing_mask is not None and existing_mask[seed_coord]:
-        return mask
-
-    queue = deque([seed_coord])
-    mask[seed_coord] = True
-    
-    # 6-connectivity: faces only
-    neighbors = [
-        (1,0,0), (-1,0,0), (0,1,0), (0,-1,0), (0,0,1), (0,0,-1)
-    ]
-    
-    while queue:
-        curr_x, curr_y, curr_z = queue.popleft()
-        
-        for dx, dy, dz in neighbors:
-            nx = (curr_x + dx) % rows
-            ny = (curr_y + dy) % cols
-            nz = (curr_z + dz) % depths
-
-            already_claimed = existing_mask is not None and existing_mask[nx, ny, nz]
-            if not mask[nx, ny, nz] and not already_claimed and field[nx, ny, nz] >= cutoff:
-                mask[nx, ny, nz] = True
-                queue.append((nx, ny, nz))
-                    
-    return mask
-
-
-def find_top_n_peaks(field, n, min_distance=5):
-    """
-    Find the top N local-maximum peaks in the field, enforcing a minimum
-    voxel separation between peaks so we don't pick the same cluster twice.
-    """
-    remaining = field.copy()
-    peaks = []
-
-    for _ in range(n):
-        pos = np.unravel_index(np.argmax(remaining), remaining.shape)
-        if remaining[pos] == -np.inf:
-            break
-        peaks.append(pos)
-
-        x0, y0, z0 = pos
-        r = min_distance
-        x_lo, x_hi = max(0, x0 - r), min(remaining.shape[0], x0 + r + 1)
-        y_lo, y_hi = max(0, y0 - r), min(remaining.shape[1], y0 + r + 1)
-        z_lo, z_hi = max(0, z0 - r), min(remaining.shape[2], z0 + r + 1)
-
-        xs, ys, zs = np.ogrid[x_lo:x_hi, y_lo:y_hi, z_lo:z_hi]
-        sphere = (xs - x0)**2 + (ys - y0)**2 + (zs - z0)**2 <= r**2
-        remaining[x_lo:x_hi, y_lo:y_hi, z_lo:z_hi][sphere] = -np.inf
-
-    return peaks
-
-
 def load_centers(centers_path, field_shape):
     """
     Parse the centres file and return voxel coordinates plus IDs.
     Box size is inferred from the data (rounded up to nearest 100 Mpc).
     """
-    data = []
-    with open(centers_path) as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split()
-            n, x, y, z = int(parts[0]), float(parts[1]), float(parts[2]), float(parts[3])
-            data.append((n, x, y, z))
-
-    if not data:
+    ids, coords = read_centres(centers_path)
+    if len(ids) == 0:
         return None, None
 
-    coords = np.array([(x, y, z) for _, x, y, z in data])
-    ids    = np.array([n          for n, *_ in data])
-
-    max_coord = coords.max()
-    box_size  = np.ceil(max_coord / 100) * 100
+    box_size = infer_box_size(coords)
     nx, ny, nz = field_shape
+    vox = centers_to_voxels(coords, field_shape, box_size)
 
-    vox = np.floor(coords / box_size * np.array([nx, ny, nz])).astype(int)
-    vox[:, 0] = np.clip(vox[:, 0], 0, nx - 1)
-    vox[:, 1] = np.clip(vox[:, 1], 0, ny - 1)
-    vox[:, 2] = np.clip(vox[:, 2], 0, nz - 1)
-
-    print(f"   Centers file : {centers_path}  ({len(data)} centres)")
+    print(f"   Centers file : {centers_path}  ({len(ids)} centres)")
     print(f"   Inferred box : {box_size:.0f} Mpc  ->  voxel grid {nx}x{ny}x{nz}")
 
     return vox, ids

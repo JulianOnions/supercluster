@@ -23,10 +23,16 @@ python compare_methods.py dmdens128.npy mdpl2_rockstar_mvir1e14.csv \
 import argparse
 import numpy as np
 import pandas as pd
-from collections import deque
 from scipy.spatial import cKDTree
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for sclib
+from sclib.io import read_centres
+from sclib.grid import centers_to_voxels
+from sclib.floodfill import flood_fill_3d, find_top_n_peaks
+from sclib.fof import fof_union_find
 
 PLOT2d = False  # global flag to disable 2D plots for superclusters
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -35,75 +41,15 @@ PLOT2d = False  # global flag to disable 2D plots for superclusters
 
 def load_centers(path, box_size):
     """Load MUSIC_PLANCK centres; return (N,3) coords array and ids array."""
-    rows = []
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith('#'):
-                continue
-            parts = line.split()
-            rows.append((int(parts[0]), float(parts[1]),
-                         float(parts[2]), float(parts[3])))
-    ids    = np.array([r[0] for r in rows], dtype=np.int32)
-    coords = np.array([[r[1], r[2], r[3]] for r in rows], dtype=np.float64)
+    ids, coords = read_centres(path)
+    ids = ids.astype(np.int32)
     print(f"  Centres loaded : {len(ids)}")
     return coords, ids
-
-
-def centers_to_voxels(coords, field_shape, box_size):
-    nx, ny, nz = field_shape
-    vox = np.floor(coords / box_size * np.array([nx, ny, nz])).astype(int)
-    vox[:, 0] = np.clip(vox[:, 0], 0, nx - 1)
-    vox[:, 1] = np.clip(vox[:, 1], 0, ny - 1)
-    vox[:, 2] = np.clip(vox[:, 2], 0, nz - 1)
-    return vox
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
 #  Flood-fill method
 # ═══════════════════════════════════════════════════════════════════════════════
-
-def flood_fill_3d(field, seed_coord, cutoff, existing_mask=None):
-    rows, cols, depths = field.shape
-    mask = np.zeros_like(field, dtype=bool)
-    if field[seed_coord] < cutoff:
-        return mask
-    if existing_mask is not None and existing_mask[seed_coord]:
-        return mask
-    queue = deque([seed_coord])
-    mask[seed_coord] = True
-    neighbors = [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)]
-    while queue:
-        cx, cy, cz = queue.popleft()
-        for dx, dy, dz in neighbors:
-            nx = (cx + dx) % rows
-            ny = (cy + dy) % cols
-            nz = (cz + dz) % depths
-            claimed = existing_mask is not None and existing_mask[nx, ny, nz]
-            if not mask[nx, ny, nz] and not claimed and field[nx, ny, nz] >= cutoff:
-                mask[nx, ny, nz] = True
-                queue.append((nx, ny, nz))
-    return mask
-
-
-def find_top_n_peaks(field, n, min_distance=5):
-    remaining = field.copy()
-    peaks = []
-    for _ in range(n):
-        pos = np.unravel_index(np.argmax(remaining), remaining.shape)
-        if remaining[pos] == -np.inf:
-            break
-        peaks.append(pos)
-        x0, y0, z0 = pos
-        r = min_distance
-        x_lo, x_hi = max(0, x0-r), min(remaining.shape[0], x0+r+1)
-        y_lo, y_hi = max(0, y0-r), min(remaining.shape[1], y0+r+1)
-        z_lo, z_hi = max(0, z0-r), min(remaining.shape[2], z0+r+1)
-        xs, ys, zs = np.ogrid[x_lo:x_hi, y_lo:y_hi, z_lo:z_hi]
-        sphere = (xs-x0)**2 + (ys-y0)**2 + (zs-z0)**2 <= r**2
-        remaining[x_lo:x_hi, y_lo:y_hi, z_lo:z_hi][sphere] = -np.inf
-    return peaks
-
 
 def run_flood_fill(field, vox, ids, cutoff_mult, n_peaks, min_distance):
     print(f"\n── Flood-fill  (cutoff {cutoff_mult}× mean, {n_peaks} peaks) ──────────────")
@@ -162,28 +108,6 @@ def run_flood_fill(field, vox, ids, cutoff_mult, n_peaks, min_distance):
 #  FoF method
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def fof_periodic(pos, linking_length, box_size):
-    N = len(pos)
-    tree  = cKDTree(pos, boxsize=box_size)
-    pairs = tree.query_pairs(linking_length, output_type='ndarray')
-    parent = np.arange(N, dtype=np.int32)
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-    for i, j in pairs:
-        ri, rj = find(i), find(j)
-        if ri != rj:
-            parent[ri] = rj
-    roots = np.array([find(i) for i in range(N)])
-    unique, counts = np.unique(roots, return_counts=True)
-    group_of_root  = {r: (gid if cnt > 1 else -1)
-                      for gid, (r, cnt) in enumerate(zip(unique, counts))}
-    labels = np.array([group_of_root[roots[i]] for i in range(N)], dtype=np.int32)
-    return labels, pairs
-
-
 def run_fof(halo_csv, center_coords, center_ids, linking_length,
             box_size, centers_radius, min_members):
     print(f"\n── FoF  (linking length {linking_length:.3f} Mpc/h) ────────────────────────")
@@ -191,7 +115,7 @@ def run_fof(halo_csv, center_coords, center_ids, linking_length,
     pos = df[['x', 'y', 'z']].values.astype(np.float64)
     print(f"  Halos loaded : {len(df):,}")
 
-    labels, halo_pairs = fof_periodic(pos, linking_length, box_size)
+    labels, halo_pairs = fof_union_find(pos, linking_length, box_size)
 
     if min_members > 2:
         unique, counts = np.unique(labels[labels >= 0], return_counts=True)

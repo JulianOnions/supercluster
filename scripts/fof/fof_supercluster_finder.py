@@ -39,65 +39,11 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.spatial import cKDTree
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
-
-
-def fof_periodic(positions: np.ndarray, linking_length: float, box_size: float):
-    """Return FoF group labels using periodic boundaries."""
-    if len(positions) == 0:
-        return np.empty(0, dtype=int)
-
-    # cKDTree(boxsize=...) applies minimum-image periodic distances.
-    tree = cKDTree(positions, boxsize=box_size)
-
-    # query_pairs returns every pair separated by <= linking_length.
-    pairs = tree.query_pairs(linking_length, output_type="ndarray")
-
-    n = len(positions)
-
-    if pairs.size == 0:
-        return np.arange(n, dtype=int)
-
-    # Build an undirected graph and find connected components.
-    rows = np.concatenate([pairs[:, 0], pairs[:, 1]])
-    cols = np.concatenate([pairs[:, 1], pairs[:, 0]])
-    data = np.ones(len(rows), dtype=np.uint8)
-
-    graph = coo_matrix((data, (rows, cols)), shape=(n, n)).tocsr()
-    _, labels = connected_components(graph, directed=False, return_labels=True)
-
-    return labels
-
-
-def periodic_displacement(a: np.ndarray, b: np.ndarray, box_size: float):
-    """Minimum-image displacement a-b for a periodic box."""
-    d = a - b
-    return d - box_size * np.rint(d / box_size)
-
-
-def periodic_bbox_size(values: np.ndarray, box_size: float) -> float:
-    """Smallest 1-D periodic interval containing all values."""
-    if len(values) <= 1:
-        return 0.0
-
-    x = np.sort(values % box_size)
-    gaps = np.diff(x)
-    wrap_gap = x[0] + box_size - x[-1]
-
-    # Remove the largest empty interval; the remainder is the minimum
-    # periodic interval containing all points.
-    largest_gap = max(gaps.max(initial=0.0), wrap_gap)
-    return box_size - largest_gap
-
-
-def periodic_bbox(positions: np.ndarray, box_size: float):
-    """Return the minimum periodic bounding-box lengths (dx, dy, dz)."""
-    return np.array([
-        periodic_bbox_size(positions[:, 0], box_size),
-        periodic_bbox_size(positions[:, 1], box_size),
-        periodic_bbox_size(positions[:, 2], box_size),
-    ])
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for sclib
+from sclib.io import load_centres_df as load_centers
+from sclib.periodic import periodic_displacement, periodic_bbox
+from sclib.fof import fof_periodic
 
 
 def group_properties(group_positions, group_masses, group_ids, box_size):
@@ -136,20 +82,6 @@ def group_properties(group_positions, group_masses, group_ids, box_size):
         "z": center[2],
         "radius": radius,
     }
-
-
-def load_centers(path: str):
-    """Parse a MUSIC_PLANCK centres file and return a DataFrame (id, x, y, z)."""
-    rows = []
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith('#'):
-                continue
-            parts = line.split()
-            rows.append((int(parts[0]), float(parts[1]),
-                         float(parts[2]), float(parts[3])))
-    return pd.DataFrame(rows, columns=['center_id', 'x', 'y', 'z'])
 
 
 def match_centers(centers_df: pd.DataFrame, halos: pd.DataFrame,

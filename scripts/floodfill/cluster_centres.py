@@ -1,82 +1,21 @@
 import argparse
 
 import numpy as np
-from collections import deque
 import matplotlib.pyplot as plt
-
-
-def flood_fill_3d(field, seed_coord, cutoff, existing_mask=None):
-    rows, cols, depths = field.shape
-    mask = np.zeros_like(field, dtype=bool)
-
-    if field[seed_coord] < cutoff:
-        return mask
-    if existing_mask is not None and existing_mask[seed_coord]:
-        return mask
-
-    queue = deque([seed_coord])
-    mask[seed_coord] = True
-
-    neighbors = [(1,0,0), (-1,0,0), (0,1,0), (0,-1,0), (0,0,1), (0,0,-1)]
-
-    while queue:
-        cx, cy, cz = queue.popleft()
-        for dx, dy, dz in neighbors:
-            nx, ny, nz = (cx + dx) % rows, (cy + dy) % cols, (cz + dz) % depths
-            claimed = existing_mask is not None and existing_mask[nx, ny, nz]
-            if not mask[nx, ny, nz] and not claimed and field[nx, ny, nz] >= cutoff:
-                mask[nx, ny, nz] = True
-                queue.append((nx, ny, nz))
-
-    return mask
-
-
-def find_top_n_peaks(field, n, min_distance=5):
-    remaining = field.copy()
-    peaks = []
-
-    for _ in range(n):
-        pos = np.unravel_index(np.argmax(remaining), remaining.shape)
-        if remaining[pos] == -np.inf:
-            break
-        peaks.append(pos)
-
-        x0, y0, z0 = pos
-        r = min_distance
-        x_lo, x_hi = max(0, x0 - r), min(remaining.shape[0], x0 + r + 1)
-        y_lo, y_hi = max(0, y0 - r), min(remaining.shape[1], y0 + r + 1)
-        z_lo, z_hi = max(0, z0 - r), min(remaining.shape[2], z0 + r + 1)
-
-        xs, ys, zs = np.ogrid[x_lo:x_hi, y_lo:y_hi, z_lo:z_hi]
-        sphere = (xs - x0)**2 + (ys - y0)**2 + (zs - z0)**2 <= r**2
-        remaining[x_lo:x_hi, y_lo:y_hi, z_lo:z_hi][sphere] = -np.inf
-
-    return peaks
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for sclib
+from sclib.io import read_centres
+from sclib.grid import infer_box_size, centers_to_voxels
+from sclib.floodfill import flood_fill_3d, find_top_n_peaks
 
 
 def load_centers(centers_path, field_shape):
-    data = []
-    with open(centers_path) as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split()
-            n, x, y, z = int(parts[0]), float(parts[1]), float(parts[2]), float(parts[3])
-            data.append((n, x, y, z))
-
-    coords = np.array([(x, y, z) for _, x, y, z in data])
-    ids    = np.array([n          for n, *_ in data])
-
-    box_size = np.ceil(coords.max() / 100) * 100
+    ids, coords = read_centres(centers_path)
+    box_size = infer_box_size(coords)
     nx, ny, nz = field_shape
-
-    vox = np.floor(coords / box_size * np.array([nx, ny, nz])).astype(int)
-    vox[:, 0] = np.clip(vox[:, 0], 0, nx - 1)
-    vox[:, 1] = np.clip(vox[:, 1], 0, ny - 1)
-    vox[:, 2] = np.clip(vox[:, 2], 0, nz - 1)
-
-    print(f"Centres loaded : {len(data)}  (box {box_size:.0f} Mpc, grid {nx}×{ny}×{nz})")
+    vox = centers_to_voxels(coords, field_shape, box_size)
+    print(f"Centres loaded : {len(ids)}  (box {box_size:.0f} Mpc, grid {nx}×{ny}×{nz})")
     return vox, ids
 
 

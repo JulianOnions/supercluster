@@ -23,49 +23,19 @@ import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 import matplotlib.pyplot as plt
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for sclib
+from sclib.io import load_centres_df
+from sclib.fof import fof_union_find
 
 
 # ── FoF with periodic boundaries ─────────────────────────────────────────────
 
-def fof_periodic(pos, linking_length, box_size):
-    N = len(pos)
-    tree = cKDTree(pos, boxsize=box_size)
-    pairs = tree.query_pairs(linking_length, output_type='ndarray')
-
-    parent = np.arange(N, dtype=np.int32)
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    for i, j in pairs:
-        ri, rj = find(i), find(j)
-        if ri != rj:
-            parent[ri] = rj
-
-    roots = np.array([find(i) for i in range(N)])
-
-    unique, counts = np.unique(roots, return_counts=True)
-    group_of_root  = {r: (gid if cnt > 1 else -1)
-                      for gid, (r, cnt) in enumerate(zip(unique, counts))}
-    labels = np.array([group_of_root[roots[i]] for i in range(N)], dtype=np.int32)
-    return labels
-
-
 # ── Load MUSIC_PLANCK centres ─────────────────────────────────────────────────
 
 def load_centers(path):
-    rows = []
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith('#'):
-                continue
-            parts = line.split()
-            rows.append((int(parts[0]), float(parts[1]), float(parts[2]), float(parts[3])))
-    df = pd.DataFrame(rows, columns=['center_id', 'x', 'y', 'z'])
+    df = load_centres_df(path)
     print(f"Centres loaded : {len(df)}  "
           f"(x {df.x.min():.1f}–{df.x.max():.1f}  "
           f"y {df.y.min():.1f}–{df.y.max():.1f}  "
@@ -250,7 +220,7 @@ def main():
 
     # ── FoF ───────────────────────────────────────────────────────────────────
     print("Running FoF ...")
-    labels = fof_periodic(pos, args.linking_length, args.box_size)
+    labels, _ = fof_union_find(pos, args.linking_length, args.box_size)
 
     n_in_groups  = int((labels >= 0).sum())
     n_singletons = int((labels < 0).sum())
